@@ -3,7 +3,8 @@ import 'dart:math';
 
 // Core Flutter UI and layout widgets
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+
+import 'feedback.dart';
 
 // Audio manager for UI feedback and unlock fanfare
 import 'audio_manager.dart';
@@ -14,22 +15,15 @@ import 'bird.dart';
 // Game models for skins, rarities, and configs
 import 'game_models.dart';
 
-// Persistence adapter
-import 'score_storage.dart' as score_storage;
+import 'game_state.dart';
 
 /// Dialog displaying the Legendary Bird Collection across all 5 rarity tiers.
 class SkinShopDialog extends StatefulWidget {
-  final List<String> unlockedSkins;
-  final String activeSkinId;
-  final int totalGems;
-  final Function(String skinId, int newGems, List<String> newUnlocked) onSkinChanged;
+  final GameState gameState;
 
   const SkinShopDialog({
     super.key,
-    required this.unlockedSkins,
-    required this.activeSkinId,
-    required this.totalGems,
-    required this.onSkinChanged,
+    required this.gameState,
   });
 
   @override
@@ -38,10 +32,11 @@ class SkinShopDialog extends StatefulWidget {
 
 class _SkinShopDialogState extends State<SkinShopDialog>
     with SingleTickerProviderStateMixin {
-  late List<String> _unlockedSkins;
-  late String _activeSkinId;
+  int get _gems => widget.gameState.gems;
+  List<String> get _unlockedSkins => widget.gameState.unlockedSkins;
+  String get _activeSkinId => widget.gameState.activeSkinId;
+
   late String _inspectedSkinId;
-  late int _gems;
   BirdRarity? _filterRarity;
 
   late final AnimationController _hoverController;
@@ -49,10 +44,7 @@ class _SkinShopDialogState extends State<SkinShopDialog>
   @override
   void initState() {
     super.initState();
-    _unlockedSkins = List.from(widget.unlockedSkins);
-    _activeSkinId = widget.activeSkinId;
-    _inspectedSkinId = widget.activeSkinId;
-    _gems = widget.totalGems;
+    _inspectedSkinId = widget.gameState.activeSkinId;
 
     _hoverController = AnimationController(
       vsync: this,
@@ -66,11 +58,12 @@ class _SkinShopDialogState extends State<SkinShopDialog>
     super.dispose();
   }
 
-  BirdSkinConfig get _inspectedSkin => BirdSkinConfig.fromStringId(_inspectedSkinId);
+  BirdSkinConfig get _inspectedSkin =>
+      BirdSkinConfig.fromStringId(_inspectedSkinId);
 
   void _showInsufficientGemsDialog(BirdSkinConfig skin) {
-    SystemSound.play(SystemSoundType.alert);
-    HapticFeedback.vibrate();
+    AudioManager.instance.playHit();
+    GameFeedback.vibrate();
     final int missing = skin.gemCost - _gems;
     final rarityData = BirdRarityData.of(skin.rarity);
 
@@ -106,7 +99,8 @@ class _SkinShopDialogState extends State<SkinShopDialog>
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       color: const Color(0xFFFF5252).withValues(alpha: 0.15),
-                      border: Border.all(color: const Color(0xFFFF5252), width: 2),
+                      border:
+                          Border.all(color: const Color(0xFFFF5252), width: 2),
                     ),
                     child: Center(
                       child: MyBird(
@@ -125,7 +119,8 @@ class _SkinShopDialogState extends State<SkinShopDialog>
                         color: Color(0xFFFF5252),
                         shape: BoxShape.circle,
                       ),
-                      child: const Icon(Icons.lock_rounded, size: 14, color: Colors.white),
+                      child: const Icon(Icons.lock_rounded,
+                          size: 14, color: Colors.white),
                     ),
                   ),
                 ],
@@ -158,7 +153,8 @@ class _SkinShopDialogState extends State<SkinShopDialog>
 
               // Cost breakdown card
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                 decoration: BoxDecoration(
                   color: const Color(0xFF1E293B),
                   borderRadius: BorderRadius.circular(14),
@@ -169,12 +165,19 @@ class _SkinShopDialogState extends State<SkinShopDialog>
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text('Unlock Cost:', style: TextStyle(color: Colors.white70, fontSize: 13)),
+                        const Text('Unlock Cost:',
+                            style:
+                                TextStyle(color: Colors.white70, fontSize: 13)),
                         Row(
                           children: [
-                            const Icon(Icons.diamond_rounded, color: Color(0xFFFFD700), size: 15),
+                            const Icon(Icons.diamond_rounded,
+                                color: Color(0xFFFFD700), size: 15),
                             const SizedBox(width: 4),
-                            Text('${skin.gemCost}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 14)),
+                            Text('${skin.gemCost}',
+                                style: const TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w900,
+                                    fontSize: 14)),
                           ],
                         ),
                       ],
@@ -183,12 +186,19 @@ class _SkinShopDialogState extends State<SkinShopDialog>
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text('Your Current Balance:', style: TextStyle(color: Colors.white70, fontSize: 13)),
+                        const Text('Your Current Balance:',
+                            style:
+                                TextStyle(color: Colors.white70, fontSize: 13)),
                         Row(
                           children: [
-                            const Icon(Icons.diamond_rounded, color: Color(0xFFFFD700), size: 15),
+                            const Icon(Icons.diamond_rounded,
+                                color: Color(0xFFFFD700), size: 15),
                             const SizedBox(width: 4),
-                            Text('$_gems', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 14)),
+                            Text('$_gems',
+                                style: const TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w900,
+                                    fontSize: 14)),
                           ],
                         ),
                       ],
@@ -197,12 +207,21 @@ class _SkinShopDialogState extends State<SkinShopDialog>
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text('Gems Still Needed:', style: TextStyle(color: Color(0xFFFF8A80), fontSize: 13, fontWeight: FontWeight.bold)),
+                        const Text('Gems Still Needed:',
+                            style: TextStyle(
+                                color: Color(0xFFFF8A80),
+                                fontSize: 13,
+                                fontWeight: FontWeight.bold)),
                         Row(
                           children: [
-                            const Icon(Icons.diamond_rounded, color: Color(0xFFFF5252), size: 15),
+                            const Icon(Icons.diamond_rounded,
+                                color: Color(0xFFFF5252), size: 15),
                             const SizedBox(width: 4),
-                            Text('+$missing GEMS', style: const TextStyle(color: Color(0xFFFF5252), fontWeight: FontWeight.w900, fontSize: 14)),
+                            Text('+$missing GEMS',
+                                style: const TextStyle(
+                                    color: Color(0xFFFF5252),
+                                    fontWeight: FontWeight.w900,
+                                    fontSize: 14)),
                           ],
                         ),
                       ],
@@ -214,22 +233,26 @@ class _SkinShopDialogState extends State<SkinShopDialog>
 
               // Pro-tip card
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                 decoration: BoxDecoration(
                   color: const Color(0xFF132F23),
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: const Color(0xFF10B981).withValues(alpha: 0.4)),
+                  border: Border.all(
+                      color: const Color(0xFF10B981).withValues(alpha: 0.4)),
                 ),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Icon(Icons.lightbulb_rounded, color: Color(0xFF10B981), size: 18),
+                    const Icon(Icons.lightbulb_rounded,
+                        color: Color(0xFF10B981), size: 18),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
                         'Collect floating Sky Gems in flight (+2 each) or complete Daily Quests to earn gems quickly!',
                         style: TextStyle(
-                          color: const Color(0xFF10B981).withValues(alpha: 0.95),
+                          color:
+                              const Color(0xFF10B981).withValues(alpha: 0.95),
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
                         ),
@@ -255,7 +278,10 @@ class _SkinShopDialogState extends State<SkinShopDialog>
                   ),
                   child: const Text(
                     'GOT IT, LET\'S EARN GEMS!',
-                    style: TextStyle(fontWeight: FontWeight.w900, fontSize: 13, letterSpacing: 0.8),
+                    style: TextStyle(
+                        fontWeight: FontWeight.w900,
+                        fontSize: 13,
+                        letterSpacing: 0.8),
                   ),
                 ),
               ),
@@ -272,21 +298,18 @@ class _SkinShopDialogState extends State<SkinShopDialog>
       return;
     }
 
+    final success = await widget.gameState.unlockSkin(skin);
+    if (!success) {
+      _showInsufficientGemsDialog(skin);
+      return;
+    }
+
     setState(() {
-      _gems -= skin.gemCost;
-      _unlockedSkins.add(skin.id.name);
-      _activeSkinId = skin.id.name;
       _inspectedSkinId = skin.id.name;
     });
 
     AudioManager.instance.playUnlock();
-    HapticFeedback.heavyImpact();
-
-    await score_storage.saveTotalGems(_gems);
-    await score_storage.saveUnlockedSkins(_unlockedSkins);
-    await score_storage.saveActiveSkin(_activeSkinId);
-
-    widget.onSkinChanged(_activeSkinId, _gems, _unlockedSkins);
+    GameFeedback.heavy();
 
     // Show celebratory unlock modal
     if (mounted) {
@@ -296,7 +319,8 @@ class _SkinShopDialogState extends State<SkinShopDialog>
           backgroundColor: const Color(0xFF0F172A),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(20),
-            side: BorderSide(color: BirdRarityData.of(skin.rarity).color, width: 2),
+            side: BorderSide(
+                color: BirdRarityData.of(skin.rarity).color, width: 2),
           ),
           content: Column(
             mainAxisSize: MainAxisSize.min,
@@ -344,7 +368,8 @@ class _SkinShopDialogState extends State<SkinShopDialog>
                     borderRadius: BorderRadius.circular(12),
                   ),
                 ),
-                child: const Text('EQUIP & FLY', style: TextStyle(fontWeight: FontWeight.w900)),
+                child: const Text('EQUIP & FLY',
+                    style: TextStyle(fontWeight: FontWeight.w900)),
               ),
             ],
           ),
@@ -354,16 +379,34 @@ class _SkinShopDialogState extends State<SkinShopDialog>
   }
 
   Future<void> _selectSkin(String skinId) async {
+    await widget.gameState.setActiveSkin(skinId);
     setState(() {
-      _activeSkinId = skinId;
       _inspectedSkinId = skinId;
     });
 
     AudioManager.instance.playClick();
-    HapticFeedback.selectionClick();
+    GameFeedback.selection();
+  }
 
-    await score_storage.saveActiveSkin(skinId);
-    widget.onSkinChanged(_activeSkinId, _gems, _unlockedSkins);
+  String _getTrailLabel(ParticleTrailType type) {
+    switch (type) {
+      case ParticleTrailType.feathers:
+        return 'Feathers';
+      case ParticleTrailType.stardust:
+        return 'Stardust';
+      case ParticleTrailType.fireEmbers:
+        return 'Embers';
+      case ParticleTrailType.digitalSparks:
+        return 'Sparks';
+      case ParticleTrailType.frostMist:
+        return 'Frost';
+      case ParticleTrailType.lightningArcs:
+        return 'Lightning';
+      case ParticleTrailType.shadowSmoke:
+        return 'Shadow';
+      case ParticleTrailType.prismaticGlow:
+        return 'Prismatic';
+    }
   }
 
   @override
@@ -383,9 +426,9 @@ class _SkinShopDialogState extends State<SkinShopDialog>
 
     return Dialog(
       backgroundColor: Colors.transparent,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
       child: Container(
-        constraints: const BoxConstraints(maxWidth: 580, maxHeight: 760),
+        constraints: const BoxConstraints(maxWidth: 520, maxHeight: 760),
         decoration: BoxDecoration(
           color: const Color(0xFF0F172A),
           borderRadius: BorderRadius.circular(24),
@@ -394,7 +437,7 @@ class _SkinShopDialogState extends State<SkinShopDialog>
             BoxShadow(
               color: Color(0x66FFB300),
               blurRadius: 28,
-              spreadRadius: 4,
+              spreadRadius: 3,
             ),
           ],
         ),
@@ -402,18 +445,22 @@ class _SkinShopDialogState extends State<SkinShopDialog>
           children: [
             // Top Header Bar
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 18, 16, 10),
+              padding: const EdgeInsets.fromLTRB(16, 14, 12, 6),
               child: Row(
                 children: [
                   Container(
-                    padding: const EdgeInsets.all(8),
+                    padding: const EdgeInsets.all(7),
                     decoration: BoxDecoration(
                       color: const Color(0xFFFFB300).withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: const Color(0xFFFFB300).withValues(alpha: 0.4),
+                      ),
                     ),
-                    child: const Icon(Icons.pets_rounded, color: Color(0xFFFFB300), size: 24),
+                    child: const Icon(Icons.palette_rounded,
+                        color: Color(0xFFFFB300), size: 20),
                   ),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: 10),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -422,49 +469,78 @@ class _SkinShopDialogState extends State<SkinShopDialog>
                           'LEGENDARY AVIARY',
                           style: TextStyle(
                             color: Colors.white,
-                            fontSize: 18,
+                            fontSize: 16,
                             fontWeight: FontWeight.w900,
                             letterSpacing: 1.2,
                           ),
                         ),
-                        Text(
-                          '$unlockedCount / $totalCount Collected ($completionPct%)',
-                          style: const TextStyle(
-                            color: Color(0xFFFFB300),
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                          ),
+                        const SizedBox(height: 3),
+                        Row(
+                          children: [
+                            Text(
+                              '$unlockedCount / $totalCount Unlocked ($completionPct%)',
+                              style: const TextStyle(
+                                color: Color(0xFFFFB300),
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(4),
+                                child: LinearProgressIndicator(
+                                  value: totalCount > 0
+                                      ? unlockedCount / totalCount
+                                      : 0.0,
+                                  backgroundColor: const Color(0xFF1E293B),
+                                  valueColor:
+                                      const AlwaysStoppedAnimation<Color>(
+                                          Color(0xFFFFB300)),
+                                  minHeight: 4,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     ),
                   ),
+                  const SizedBox(width: 10),
                   // Current Gem balance
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                     decoration: BoxDecoration(
                       color: const Color(0xFF1E293B),
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: const Color(0xFFFFD700), width: 1.5),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                          color: const Color(0xFFFFD700), width: 1.2),
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(Icons.diamond_rounded, color: Color(0xFFFFD700), size: 16),
-                        const SizedBox(width: 6),
+                        const Icon(Icons.diamond_rounded,
+                            color: Color(0xFFFFD700), size: 14),
+                        const SizedBox(width: 5),
                         Text(
                           '$_gems',
                           style: const TextStyle(
                             color: Colors.white,
                             fontWeight: FontWeight.w900,
-                            fontSize: 14,
+                            fontSize: 13,
                           ),
                         ),
                       ],
                     ),
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 6),
                   IconButton(
-                    icon: const Icon(Icons.close_rounded, color: Colors.white70),
+                    icon: const Icon(Icons.close_rounded,
+                        color: Colors.white70, size: 20),
+                    padding: EdgeInsets.zero,
+                    constraints:
+                        const BoxConstraints(minWidth: 32, minHeight: 32),
                     onPressed: () => Navigator.of(context).pop(),
                   ),
                 ],
@@ -477,16 +553,19 @@ class _SkinShopDialogState extends State<SkinShopDialog>
               builder: (context, _) {
                 final hoverY = sin(_hoverController.value * pi * 2) * 4.0;
                 return Container(
-                  margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                  padding: const EdgeInsets.all(14),
+                  margin:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(18),
                     gradient: LinearGradient(
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
                       colors: [
-                        inspectedRarity.badgeBackground.withValues(alpha: 0.6),
+                        inspectedRarity.color.withValues(alpha: 0.16),
                         const Color(0xFF1E293B),
+                        const Color(0xFF0F172A),
                       ],
                     ),
                     border: Border.all(
@@ -497,8 +576,8 @@ class _SkinShopDialogState extends State<SkinShopDialog>
                     ),
                     boxShadow: [
                       BoxShadow(
-                        color: inspectedRarity.color.withValues(alpha: 0.25),
-                        blurRadius: 18,
+                        color: inspectedRarity.color.withValues(alpha: 0.22),
+                        blurRadius: 16,
                         spreadRadius: 1,
                       ),
                     ],
@@ -509,19 +588,25 @@ class _SkinShopDialogState extends State<SkinShopDialog>
                       Transform.translate(
                         offset: Offset(0, hoverY),
                         child: Container(
-                          width: 70,
-                          height: 70,
+                          width: 68,
+                          height: 68,
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
-                            color: Colors.black38,
+                            gradient: RadialGradient(
+                              colors: [
+                                inspectedRarity.color.withValues(alpha: 0.35),
+                                Colors.black54,
+                              ],
+                            ),
                             border: Border.all(
                               color: inspectedRarity.color,
                               width: 2.0,
                             ),
                             boxShadow: [
                               BoxShadow(
-                                color: inspectedRarity.color.withValues(alpha: 0.4),
-                                blurRadius: 12,
+                                color: inspectedRarity.color
+                                    .withValues(alpha: 0.45),
+                                blurRadius: 14,
                                 spreadRadius: 2,
                               ),
                             ],
@@ -529,130 +614,204 @@ class _SkinShopDialogState extends State<SkinShopDialog>
                           child: Center(
                             child: MyBird(
                               skinConfig: inspected,
-                              width: 54,
-                              height: 54,
+                              width: 52,
+                              height: 52,
                               wingCycle: _hoverController.value,
                             ),
                           ),
                         ),
                       ),
-                      const SizedBox(width: 14),
+                      const SizedBox(width: 12),
 
                       // Bird Lore & Details
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
                           children: [
                             Row(
                               children: [
                                 Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 6, vertical: 2),
                                   decoration: BoxDecoration(
                                     color: inspectedRarity.badgeBackground,
                                     borderRadius: BorderRadius.circular(6),
-                                    border: Border.all(color: inspectedRarity.badgeBorder, width: 1),
+                                    border: Border.all(
+                                      color: inspectedRarity.badgeBorder,
+                                      width: 1,
+                                    ),
                                   ),
                                   child: Text(
                                     inspectedRarity.label,
                                     style: TextStyle(
                                       color: inspectedRarity.color,
-                                      fontSize: 10,
+                                      fontSize: 9,
                                       fontWeight: FontWeight.w900,
                                       letterSpacing: 0.8,
                                     ),
                                   ),
                                 ),
-                                const SizedBox(width: 8),
-                                Flexible(
-                                  child: Text(
-                                    inspected.name,
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontWeight: FontWeight.w900,
-                                      fontSize: 16,
-                                    ),
-                                    overflow: TextOverflow.ellipsis,
+                                const SizedBox(width: 6),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 6, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white.withValues(alpha: 0.08),
+                                    borderRadius: BorderRadius.circular(6),
+                                    border: Border.all(
+                                        color: Colors.white12, width: 0.8),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(inspected.icon,
+                                          size: 10,
+                                          color: inspected.particleColor),
+                                      const SizedBox(width: 3),
+                                      Text(
+                                        _getTrailLabel(inspected.trailType),
+                                        style: const TextStyle(
+                                          color: Colors.white70,
+                                          fontSize: 9,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
                               ],
                             ),
                             const SizedBox(height: 2),
                             Text(
+                              inspected.name,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w900,
+                                fontSize: 15,
+                                letterSpacing: 0.4,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            Text(
                               inspected.title,
                               style: TextStyle(
                                 color: inspectedRarity.color,
-                                fontSize: 11,
+                                fontSize: 10.5,
                                 fontWeight: FontWeight.w700,
                               ),
                             ),
-                            const SizedBox(height: 4),
+                            const SizedBox(height: 2),
                             Text(
                               inspected.description,
                               style: const TextStyle(
                                 color: Colors.white70,
-                                fontSize: 11,
+                                fontSize: 9.5,
+                                height: 1.2,
                               ),
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                             ),
+                            const SizedBox(height: 6),
+
+                            // Action Button inside Stage
+                            if (inspectedEquipped)
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 10, vertical: 4),
+                                decoration: BoxDecoration(
+                                  gradient: const LinearGradient(
+                                    colors: [
+                                      Color(0xFF00E676),
+                                      Color(0xFF00C853)
+                                    ],
+                                  ),
+                                  borderRadius: BorderRadius.circular(8),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: const Color(0xFF00E676)
+                                          .withValues(alpha: 0.35),
+                                      blurRadius: 8,
+                                    ),
+                                  ],
+                                ),
+                                child: const Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(Icons.check_circle_rounded,
+                                        color: Colors.white, size: 13),
+                                    SizedBox(width: 4),
+                                    Text(
+                                      'ACTIVE & EQUIPPED',
+                                      style: TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 9.5,
+                                        fontWeight: FontWeight.w900,
+                                        letterSpacing: 0.5,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              )
+                            else if (inspectedUnlocked)
+                              ElevatedButton.icon(
+                                onPressed: () => _selectSkin(inspected.id.name),
+                                icon: const Icon(Icons.flight_takeoff_rounded,
+                                    size: 13),
+                                label: const Text('EQUIP FLAPPER',
+                                    style: TextStyle(
+                                        fontWeight: FontWeight.w900,
+                                        fontSize: 10.5)),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: const Color(0xFFFFB300),
+                                  foregroundColor: Colors.black,
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 12, vertical: 6),
+                                  shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(8)),
+                                ),
+                              )
+                            else
+                              ElevatedButton.icon(
+                                onPressed: () => _unlockSkin(inspected),
+                                icon: Icon(
+                                  _gems >= inspected.gemCost
+                                      ? Icons.lock_open_rounded
+                                      : Icons.lock_rounded,
+                                  size: 13,
+                                  color: _gems >= inspected.gemCost
+                                      ? Colors.black
+                                      : Colors.white70,
+                                ),
+                                label: Text(
+                                  _gems >= inspected.gemCost
+                                      ? 'UNLOCK (${inspected.gemCost} 💎)'
+                                      : 'NEED ${inspected.gemCost - _gems} MORE 💎',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w900,
+                                    fontSize: 10.5,
+                                    color: _gems >= inspected.gemCost
+                                        ? Colors.black
+                                        : Colors.white70,
+                                  ),
+                                ),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: _gems >= inspected.gemCost
+                                      ? const Color(0xFFFFD700)
+                                      : const Color(0xFF334155),
+                                  foregroundColor: _gems >= inspected.gemCost
+                                      ? Colors.black
+                                      : Colors.white70,
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 10, vertical: 6),
+                                  shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(8)),
+                                ),
+                              ),
                           ],
                         ),
                       ),
-                      const SizedBox(width: 8),
-
-                      // Action Button on Spotlight
-                      if (inspectedEquipped)
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF10B981).withValues(alpha: 0.2),
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: const Color(0xFF10B981)),
-                          ),
-                          child: const Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(Icons.check_circle_rounded, color: Color(0xFF10B981), size: 18),
-                              SizedBox(height: 2),
-                              Text('EQUIPPED', style: TextStyle(color: Color(0xFF10B981), fontSize: 9, fontWeight: FontWeight.w900)),
-                            ],
-                          ),
-                        )
-                      else if (inspectedUnlocked)
-                        ElevatedButton(
-                          onPressed: () => _selectSkin(inspected.id.name),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFFFFB300),
-                            foregroundColor: Colors.black,
-                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                          ),
-                          child: const Text('EQUIP', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 12)),
-                        )
-                      else
-                        ElevatedButton.icon(
-                          onPressed: () => _unlockSkin(inspected),
-                          icon: Icon(
-                            _gems >= inspected.gemCost ? Icons.lock_open_rounded : Icons.lock_rounded,
-                            size: 14,
-                            color: _gems >= inspected.gemCost ? Colors.black : Colors.white70,
-                          ),
-                          label: Text(
-                            '${inspected.gemCost}',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w900,
-                              fontSize: 12,
-                              color: _gems >= inspected.gemCost ? Colors.black : Colors.white,
-                            ),
-                          ),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: _gems >= inspected.gemCost
-                                ? const Color(0xFFFFD700)
-                                : const Color(0xFF475569),
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                          ),
-                        ),
                     ],
                   ),
                 );
@@ -662,21 +821,32 @@ class _SkinShopDialogState extends State<SkinShopDialog>
             // Rarity filter chips bar
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
               child: Row(
                 children: [
-                  _buildFilterChip('ALL', null),
+                  _buildFilterChip('ALL', null, BirdSkinConfig.all.length),
                   for (final r in BirdRarity.values)
-                    _buildFilterChip(BirdRarityData.of(r).label, r),
+                    _buildFilterChip(
+                      BirdRarityData.of(r).label,
+                      r,
+                      BirdSkinConfig.all.where((s) => s.rarity == r).length,
+                    ),
                 ],
               ),
             ),
             const Divider(color: Color(0xFF1E293B), height: 1),
 
-            // Scrollable Aviary Collection List
+            // Scrollable Aviary Collection Grid
             Expanded(
-              child: ListView.builder(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              child: GridView.builder(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 2,
+                  childAspectRatio: 1.25,
+                  crossAxisSpacing: 8,
+                  mainAxisSpacing: 8,
+                ),
                 itemCount: filteredSkins.length,
                 itemBuilder: (context, index) {
                   final skin = filteredSkins[index];
@@ -685,217 +855,262 @@ class _SkinShopDialogState extends State<SkinShopDialog>
                   final isInspected = _inspectedSkinId == skin.id.name;
                   final rarityData = BirdRarityData.of(skin.rarity);
                   final canAfford = _gems >= skin.gemCost;
-                  final missingGems = max(0, skin.gemCost - _gems);
 
                   return AnimatedBuilder(
                     animation: _hoverController,
                     builder: (context, child) {
-                      final hoverY = sin(_hoverController.value * pi * 2 + index * 0.4) * 2.5;
+                      final hoverY =
+                          sin(_hoverController.value * pi * 2 + index * 0.45) *
+                              2.5;
 
-                      return Container(
-                        margin: const EdgeInsets.only(bottom: 10),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(
-                            color: isEquipped
-                                ? const Color(0xFFFFB300)
-                                : isInspected
-                                    ? rarityData.color
-                                    : (isUnlocked ? rarityData.color.withValues(alpha: 0.45) : const Color(0xFF1E293B)),
-                            width: isEquipped ? 2.2 : (isInspected ? 1.8 : 1.0),
-                          ),
-                          gradient: LinearGradient(
-                            begin: Alignment.centerLeft,
-                            end: Alignment.centerRight,
-                            colors: [
-                              rarityData.badgeBackground.withValues(alpha: isUnlocked ? 0.40 : 0.12),
-                              const Color(0xFF1E293B).withValues(alpha: 0.75),
-                            ],
-                          ),
-                          boxShadow: isEquipped
-                              ? [
-                                  BoxShadow(
-                                    color: const Color(0xFFFFB300).withValues(alpha: 0.25),
-                                    blurRadius: 10,
-                                    spreadRadius: 1,
-                                  ),
-                                ]
-                              : null,
-                        ),
-                        child: Material(
-                          color: Colors.transparent,
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(16),
-                            onTap: () {
+                      return Material(
+                        color: Colors.transparent,
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(14),
+                          onTap: () {
+                            if (isInspected && isUnlocked && !isEquipped) {
+                              _selectSkin(skin.id.name);
+                            } else {
                               setState(() {
                                 _inspectedSkinId = skin.id.name;
                               });
                               AudioManager.instance.playClick();
-                              HapticFeedback.selectionClick();
-                            },
-                            child: Padding(
-                              padding: const EdgeInsets.all(12),
-                              child: Row(
-                                children: [
-                                  // Flyer sprite preview circle
-                                  Transform.translate(
-                                    offset: Offset(0, hoverY),
-                                    child: Container(
-                                      width: 56,
-                                      height: 56,
-                                      alignment: Alignment.center,
+                              GameFeedback.selection();
+                            }
+                          },
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 180),
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(14),
+                              gradient: LinearGradient(
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                                colors: [
+                                  isInspected
+                                      ? rarityData.color.withValues(alpha: 0.22)
+                                      : (isUnlocked
+                                          ? rarityData.color
+                                              .withValues(alpha: 0.08)
+                                          : const Color(0xFF1E293B)
+                                              .withValues(alpha: 0.4)),
+                                  const Color(0xFF0F172A),
+                                ],
+                              ),
+                              border: Border.all(
+                                color: isEquipped
+                                    ? const Color(0xFFFFB300)
+                                    : (isInspected
+                                        ? rarityData.color
+                                        : (isUnlocked
+                                            ? rarityData.color
+                                                .withValues(alpha: 0.35)
+                                            : Colors.white12)),
+                                width: isEquipped
+                                    ? 2.2
+                                    : (isInspected ? 1.6 : 0.9),
+                              ),
+                              boxShadow: isEquipped
+                                  ? [
+                                      BoxShadow(
+                                        color: const Color(0xFFFFB300)
+                                            .withValues(alpha: 0.28),
+                                        blurRadius: 8,
+                                        spreadRadius: 1,
+                                      ),
+                                    ]
+                                  : (isInspected
+                                      ? [
+                                          BoxShadow(
+                                            color: rarityData.color
+                                                .withValues(alpha: 0.18),
+                                            blurRadius: 6,
+                                          ),
+                                        ]
+                                      : null),
+                            ),
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                // Top row: Rarity tag + Equipped check / lock
+                                Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 4, vertical: 1.5),
                                       decoration: BoxDecoration(
-                                        shape: BoxShape.circle,
-                                        color: Colors.black26,
+                                        color: rarityData.badgeBackground,
+                                        borderRadius: BorderRadius.circular(4),
                                         border: Border.all(
-                                          color: rarityData.color.withValues(alpha: isUnlocked ? 0.6 : 0.2),
-                                          width: 1.5,
+                                            color: rarityData.badgeBorder,
+                                            width: 0.8),
+                                      ),
+                                      child: Text(
+                                        rarityData.label,
+                                        style: TextStyle(
+                                          color: rarityData.color,
+                                          fontSize: 7.5,
+                                          fontWeight: FontWeight.w900,
+                                          letterSpacing: 0.5,
                                         ),
                                       ),
+                                    ),
+                                    if (isEquipped)
+                                      const Icon(Icons.check_circle_rounded,
+                                          color: Color(0xFF00E676), size: 13)
+                                    else if (!isUnlocked)
+                                      Icon(
+                                        canAfford
+                                            ? Icons.lock_open_rounded
+                                            : Icons.lock_rounded,
+                                        color: canAfford
+                                            ? const Color(0xFFFFD700)
+                                            : Colors.white38,
+                                        size: 12,
+                                      ),
+                                  ],
+                                ),
+
+                                // Center sprite with hover bobbing
+                                Transform.translate(
+                                  offset: Offset(0, hoverY),
+                                  child: Container(
+                                    width: 42,
+                                    height: 42,
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      color: Colors.black26,
+                                      border: Border.all(
+                                        color: isUnlocked
+                                            ? rarityData.color
+                                                .withValues(alpha: 0.45)
+                                            : Colors.white10,
+                                        width: 1.0,
+                                      ),
+                                    ),
+                                    child: Center(
                                       child: MyBird(
                                         skinConfig: skin,
-                                        width: 44,
-                                        height: 44,
+                                        width: 36,
+                                        height: 36,
                                         wingCycle: _hoverController.value,
                                       ),
                                     ),
                                   ),
-                                  const SizedBox(width: 12),
+                                ),
 
-                                  // Bird Information
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Row(
+                                // Bottom: Name & Status Pill
+                                Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      skin.name,
+                                      style: TextStyle(
+                                        color: isUnlocked
+                                            ? Colors.white
+                                            : Colors.white60,
+                                        fontWeight: FontWeight.w900,
+                                        fontSize: 10.5,
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      textAlign: TextAlign.center,
+                                    ),
+                                    const SizedBox(height: 2),
+                                    if (isEquipped)
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 5, vertical: 1),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFF00E676)
+                                              .withValues(alpha: 0.2),
+                                          borderRadius:
+                                              BorderRadius.circular(5),
+                                          border: Border.all(
+                                              color: const Color(0xFF00E676),
+                                              width: 0.8),
+                                        ),
+                                        child: const Text(
+                                          'EQUIPPED',
+                                          style: TextStyle(
+                                            color: Color(0xFF00E676),
+                                            fontSize: 8,
+                                            fontWeight: FontWeight.w900,
+                                            letterSpacing: 0.5,
+                                          ),
+                                        ),
+                                      )
+                                    else if (isUnlocked)
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 5, vertical: 1),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFF38BDF8)
+                                              .withValues(alpha: 0.15),
+                                          borderRadius:
+                                              BorderRadius.circular(5),
+                                          border: Border.all(
+                                              color: const Color(0xFF38BDF8)
+                                                  .withValues(alpha: 0.5),
+                                              width: 0.8),
+                                        ),
+                                        child: const Text(
+                                          'UNLOCKED',
+                                          style: TextStyle(
+                                            color: Color(0xFF38BDF8),
+                                            fontSize: 8,
+                                            fontWeight: FontWeight.w900,
+                                          ),
+                                        ),
+                                      )
+                                    else
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 5, vertical: 1),
+                                        decoration: BoxDecoration(
+                                          color: canAfford
+                                              ? const Color(0xFFFFD700)
+                                                  .withValues(alpha: 0.18)
+                                              : Colors.black38,
+                                          borderRadius:
+                                              BorderRadius.circular(5),
+                                          border: Border.all(
+                                            color: canAfford
+                                                ? const Color(0xFFFFD700)
+                                                    .withValues(alpha: 0.7)
+                                                : Colors.white12,
+                                            width: 0.8,
+                                          ),
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
                                           children: [
-                                            // Rarity badge
-                                            Container(
-                                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                              decoration: BoxDecoration(
-                                                color: rarityData.badgeBackground,
-                                                borderRadius: BorderRadius.circular(6),
-                                                border: Border.all(color: rarityData.badgeBorder, width: 1),
-                                              ),
-                                              child: Text(
-                                                rarityData.label,
-                                                style: TextStyle(
-                                                  color: rarityData.color,
-                                                  fontSize: 9,
-                                                  fontWeight: FontWeight.w900,
-                                                  letterSpacing: 0.8,
-                                                ),
-                                              ),
+                                            Icon(
+                                              Icons.diamond_rounded,
+                                              size: 8.5,
+                                              color: canAfford
+                                                  ? const Color(0xFFFFD700)
+                                                  : Colors.white54,
                                             ),
-                                            const SizedBox(width: 8),
-                                            Flexible(
-                                              child: Text(
-                                                skin.name,
-                                                style: const TextStyle(
-                                                  color: Colors.white,
-                                                  fontWeight: FontWeight.w900,
-                                                  fontSize: 14,
-                                                ),
-                                                overflow: TextOverflow.ellipsis,
+                                            const SizedBox(width: 2),
+                                            Text(
+                                              '${skin.gemCost}',
+                                              style: TextStyle(
+                                                color: canAfford
+                                                    ? const Color(0xFFFFD700)
+                                                    : Colors.white60,
+                                                fontSize: 8,
+                                                fontWeight: FontWeight.w900,
                                               ),
                                             ),
                                           ],
                                         ),
-                                        const SizedBox(height: 2),
-                                        Text(
-                                          skin.title,
-                                          style: TextStyle(
-                                            color: rarityData.color,
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.w700,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 2),
-                                        Text(
-                                          skin.description,
-                                          style: const TextStyle(
-                                            color: Colors.white60,
-                                            fontSize: 11,
-                                          ),
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                        if (!isUnlocked && !canAfford) ...[
-                                          const SizedBox(height: 3),
-                                          Row(
-                                            children: [
-                                              const Icon(Icons.info_outline_rounded, color: Color(0xFFFF5252), size: 12),
-                                              const SizedBox(width: 4),
-                                              Text(
-                                                'Need $missingGems more gems to unlock',
-                                                style: const TextStyle(
-                                                  color: Color(0xFFFF8A80),
-                                                  fontSize: 10,
-                                                  fontWeight: FontWeight.w700,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ],
-                                      ],
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-
-                                  // Select / Unlock action button
-                                  if (isUnlocked)
-                                    ElevatedButton(
-                                      onPressed: isEquipped ? null : () => _selectSkin(skin.id.name),
-                                      style: ElevatedButton.styleFrom(
-                                        backgroundColor: isEquipped
-                                            ? const Color(0xFF1E293B)
-                                            : const Color(0xFFFFB300),
-                                        foregroundColor: isEquipped ? Colors.white60 : Colors.black,
-                                        elevation: isEquipped ? 0 : 3,
-                                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                                        shape: RoundedRectangleBorder(
-                                          borderRadius: BorderRadius.circular(10),
-                                        ),
                                       ),
-                                      child: Text(
-                                        isEquipped ? 'EQUIPPED' : 'EQUIP',
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.w900,
-                                          fontSize: 11,
-                                        ),
-                                      ),
-                                    )
-                                  else
-                                    ElevatedButton.icon(
-                                      onPressed: () => _unlockSkin(skin),
-                                      icon: Icon(
-                                        canAfford ? Icons.diamond_rounded : Icons.lock_rounded,
-                                        size: 13,
-                                        color: canAfford ? const Color(0xFFFFD700) : Colors.white70,
-                                      ),
-                                      label: Text(
-                                        '${skin.gemCost}',
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.w900,
-                                          fontSize: 11,
-                                          color: canAfford ? Colors.white : Colors.white70,
-                                        ),
-                                      ),
-                                      style: ElevatedButton.styleFrom(
-                                        backgroundColor: canAfford
-                                            ? const Color(0xFFE11D48)
-                                            : const Color(0xFF334155),
-                                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                                        shape: RoundedRectangleBorder(
-                                          borderRadius: BorderRadius.circular(10),
-                                          side: BorderSide(
-                                            color: canAfford ? const Color(0xFFFF4081) : Colors.transparent,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                ],
-                              ),
+                                  ],
+                                ),
+                              ],
                             ),
                           ),
                         ),
@@ -911,36 +1126,77 @@ class _SkinShopDialogState extends State<SkinShopDialog>
     );
   }
 
-  Widget _buildFilterChip(String label, BirdRarity? rarity) {
+  Widget _buildFilterChip(String label, BirdRarity? rarity, int count) {
     final isSelected = _filterRarity == rarity;
-    final color = rarity != null ? BirdRarityData.of(rarity).color : const Color(0xFFFFB300);
+    final color = rarity != null
+        ? BirdRarityData.of(rarity).color
+        : const Color(0xFFFFB300);
 
     return Padding(
-      padding: const EdgeInsets.only(right: 8),
-      child: ChoiceChip(
-        label: Text(label),
-        selected: isSelected,
-        onSelected: (_) {
-          setState(() {
-            _filterRarity = rarity;
-          });
-          AudioManager.instance.playClick();
-        },
-        selectedColor: color,
-        backgroundColor: const Color(0xFF1E293B),
-        labelStyle: TextStyle(
-          color: isSelected ? Colors.black : Colors.white70,
-          fontWeight: FontWeight.w900,
-          fontSize: 11,
-        ),
-        shape: RoundedRectangleBorder(
+      padding: const EdgeInsets.only(right: 6),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
           borderRadius: BorderRadius.circular(10),
-          side: BorderSide(
-            color: isSelected ? color : const Color(0xFF334155),
-            width: 1.2,
+          onTap: () {
+            setState(() {
+              _filterRarity = rarity;
+            });
+            AudioManager.instance.playClick();
+          },
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+            decoration: BoxDecoration(
+              color: isSelected ? color : const Color(0xFF1E293B),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: isSelected ? color : Colors.white12,
+                width: 1.2,
+              ),
+              boxShadow: isSelected
+                  ? [
+                      BoxShadow(
+                        color: color.withValues(alpha: 0.35),
+                        blurRadius: 8,
+                      ),
+                    ]
+                  : null,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  label,
+                  style: TextStyle(
+                    color: isSelected ? Colors.black : Colors.white70,
+                    fontWeight: FontWeight.w900,
+                    fontSize: 9.5,
+                    letterSpacing: 0.5,
+                  ),
+                ),
+                const SizedBox(width: 4),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                  decoration: BoxDecoration(
+                    color: isSelected
+                        ? Colors.black.withValues(alpha: 0.2)
+                        : Colors.white.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(5),
+                  ),
+                  child: Text(
+                    '$count',
+                    style: TextStyle(
+                      color: isSelected ? Colors.black : Colors.white60,
+                      fontWeight: FontWeight.w900,
+                      fontSize: 8.5,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
-        showCheckmark: false,
       ),
     );
   }

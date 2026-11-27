@@ -1,8 +1,7 @@
 // Core Flutter framework and foundation bindings
 import 'package:flutter/foundation.dart';
-import 'package:flutter/widgets.dart';
 
-// Audioplayers package for multi-channel BGM looping and low-latency sound effects
+// Audioplayers package for multi-channel BGM looping, AudioPool, and low-latency sound effects
 import 'package:audioplayers/audioplayers.dart';
 
 /// Central audio manager responsible for looping background music and
@@ -12,13 +11,43 @@ class AudioManager {
   AudioManager._internal();
   static final AudioManager instance = AudioManager._internal();
 
+  /// Flag to bypass audio in tests
+  @visibleForTesting
+  static bool disabled = false;
+
   // BGM audio player instance (runs in looping release mode)
   AudioPlayer? _bgmPlayer;
 
-  // Sound effects pool allowing overlapping sounds (e.g., flap + gem + chime)
+  // Sound effects AudioPool map for instant preloaded playback without per-call setup
+  final Map<String, AudioPool> _sfxPools = {};
+  final AudioCache _audioCache = AudioCache(prefix: 'assets/audio/');
+
+  // Legacy fallback sound effects pool
   final List<AudioPlayer> _sfxPool = [];
   int _nextSfxIndex = 0;
   static const int _sfxPoolSize = 6;
+
+  static const List<String> _sfxNames = [
+    'flap',
+    'score',
+    'gem',
+    'combo',
+    'hit',
+    'gameover',
+    'click',
+    'powerup',
+    'shield',
+    'unlock',
+  ];
+
+  // Web autoplay policy: BGM only starts after the first user gesture
+  bool _hasUserTapped = false;
+  bool get hasUserTapped => _hasUserTapped;
+
+  /// Registers user interaction to comply with web browser audio autoplay policies.
+  void notifyUserTap() {
+    _hasUserTapped = true;
+  }
 
   // Master audio mute state
   bool _isMuted = false;
@@ -33,23 +62,34 @@ class AudioManager {
 
   bool _initialized = false;
 
-  /// Detects if running in a headless Flutter widget test environment
-  bool get _isTestEnvironment {
-    return WidgetsBinding.instance.runtimeType
-        .toString()
-        .contains('TestWidgetsFlutterBinding');
-  }
-
-  /// Initializes audio players and configures playback modes.
+  /// Initializes audio players, preloads SFX into AudioPools, and configures playback modes.
   Future<void> init() async {
-    if (_initialized || _isTestEnvironment) return;
+    if (_initialized || disabled) return;
 
     try {
       _bgmPlayer = AudioPlayer();
       await _bgmPlayer?.setReleaseMode(ReleaseMode.loop);
       await _bgmPlayer?.setVolume(_isMuted ? 0.0 : _musicVolume);
 
-      // Pre-instantiate SFX pool players for instant low-latency playback
+      // Preload all SFX assets using AudioCache
+      try {
+        await _audioCache.loadAll(_sfxNames.map((n) => '$n.mp3').toList());
+      } catch (_) {}
+
+      // Pre-instantiate AudioPool for each sound effect for zero-delay playback
+      for (final name in _sfxNames) {
+        try {
+          final pool = await AudioPool.create(
+            source: AssetSource('audio/$name.mp3'),
+            maxPlayers: 3,
+            minPlayers: 1,
+            audioCache: _audioCache,
+          );
+          _sfxPools[name] = pool;
+        } catch (_) {}
+      }
+
+      // Pre-instantiate fallback SFX pool players for safety
       for (int i = 0; i < _sfxPoolSize; i++) {
         final player = AudioPlayer();
         try {
@@ -73,7 +113,7 @@ class AudioManager {
   /// Toggles master mute state on/off.
   void toggleMute() {
     _isMuted = !_isMuted;
-    if (_isTestEnvironment) return;
+    if (disabled) return;
 
     try {
       if (_isMuted) {
@@ -101,13 +141,13 @@ class AudioManager {
   void setVolumes({double? musicVolume, double? sfxVolume}) {
     if (musicVolume != null) {
       _musicVolume = musicVolume.clamp(0.0, 1.0);
-      if (!_isMuted && !_isTestEnvironment) {
+      if (!_isMuted && !disabled) {
         _bgmPlayer?.setVolume(_musicVolume);
       }
     }
     if (sfxVolume != null) {
       _sfxVolume = sfxVolume.clamp(0.0, 1.0);
-      if (!_isMuted && !_isTestEnvironment) {
+      if (!_isMuted && !disabled) {
         for (final p in _sfxPool) {
           p.setVolume(_sfxVolume);
         }
@@ -116,8 +156,10 @@ class AudioManager {
   }
 
   /// Starts or resumes playing the upbeat arcade background music loop.
+  /// Enforces web autoplay policy by waiting for the first user tap.
   Future<void> playBgm() async {
-    if (_isMuted || _isTestEnvironment) return;
+    if (_isMuted || disabled) return;
+    if (kIsWeb && !_hasUserTapped) return;
 
     try {
       if (_bgmPlayer == null) {
@@ -130,7 +172,7 @@ class AudioManager {
 
   /// Pauses background music (e.g., when the game is paused or lost focus).
   Future<void> pauseBgm() async {
-    if (_isTestEnvironment) return;
+    if (disabled) return;
     try {
       await _bgmPlayer?.pause();
     } catch (_) {}
@@ -138,7 +180,8 @@ class AudioManager {
 
   /// Resumes background music from paused position.
   Future<void> resumeBgm() async {
-    if (_isMuted || _isTestEnvironment) return;
+    if (_isMuted || disabled) return;
+    if (kIsWeb && !_hasUserTapped) return;
     try {
       await _bgmPlayer?.resume();
     } catch (_) {}
@@ -146,19 +189,25 @@ class AudioManager {
 
   /// Stops background music completely.
   Future<void> stopBgm() async {
-    if (_isTestEnvironment) return;
+    if (disabled) return;
     try {
       await _bgmPlayer?.stop();
     } catch (_) {}
   }
 
-  /// Plays a sound effect from assets through the cyclic player pool.
+  /// Plays a sound effect from preloaded AudioPool or fallback pool.
   Future<void> _playSfx(String soundName) async {
-    if (_isMuted || _isTestEnvironment) return;
+    if (_isMuted || disabled) return;
 
     try {
       if (!_initialized) {
         await init();
+      }
+
+      final pool = _sfxPools[soundName];
+      if (pool != null) {
+        await pool.start(volume: _sfxVolume);
+        return;
       }
 
       if (_sfxPool.isEmpty) return;
@@ -208,6 +257,10 @@ class AudioManager {
   void dispose() {
     try {
       _bgmPlayer?.dispose();
+      for (final pool in _sfxPools.values) {
+        pool.dispose();
+      }
+      _sfxPools.clear();
       for (final p in _sfxPool) {
         p.dispose();
       }

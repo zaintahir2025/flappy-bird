@@ -1,31 +1,27 @@
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flappy_bird/audio_manager.dart';
 import 'package:flappy_bird/game_models.dart';
 import 'package:flappy_bird/main.dart';
-import 'package:flappy_bird/score_storage.dart' as score_storage;
 
 void main() {
   setUp(() async {
-    await score_storage.saveBestScore(5);
-    await score_storage.saveIsNameConfigured(true);
-    await score_storage.saveLastPlayerName('PILOT');
+    AudioManager.disabled = true;
+    SharedPreferences.setMockInitialValues({
+      'flappy_best_score': 5,
+      'flappy_name_configured': true,
+      'flappy_pilot_name': 'PILOT',
+    });
   });
 
   tearDown(() {
-    try {
-      final f = File('flappy_best.txt');
-      if (f.existsSync()) f.deleteSync();
-      final fc = File('flappy_name_configured.txt');
-      if (fc.existsSync()) fc.deleteSync();
-      final fn = File('flappy_name.txt');
-      if (fn.existsSync()) fn.deleteSync();
-    } catch (_) {}
+    SharedPreferences.setMockInitialValues({});
   });
 
-  testWidgets('Flappy bird initial state and tap to start test', (WidgetTester tester) async {
+  testWidgets('Flappy bird initial state and tap to start test',
+      (WidgetTester tester) async {
     await tester.pumpWidget(const MyApp());
     // Allow async _loadBestScore() to resolve and rebuild
     await tester.pump(const Duration(milliseconds: 50));
@@ -44,7 +40,8 @@ void main() {
     expect(find.text('0'), findsOneWidget);
   });
 
-  testWidgets('Flappy bird keyboard spacebar control test', (WidgetTester tester) async {
+  testWidgets('Flappy bird keyboard spacebar control test',
+      (WidgetTester tester) async {
     await tester.pumpWidget(const MyApp());
     await tester.pump(const Duration(milliseconds: 50));
 
@@ -57,7 +54,8 @@ void main() {
     expect(find.text('FLAPPY BIRD'), findsNothing);
   });
 
-  testWidgets('Game Over triggers when bird falls and restarts cleanly', (WidgetTester tester) async {
+  testWidgets('Game Over triggers when bird falls and restarts cleanly',
+      (WidgetTester tester) async {
     await tester.pumpWidget(const MyApp());
     await tester.pump(const Duration(milliseconds: 50));
 
@@ -86,7 +84,8 @@ void main() {
     expect(find.text('GAME OVER'), findsNothing);
   });
 
-  testWidgets('Responsive LayoutBuilder works on small and large screens', (WidgetTester tester) async {
+  testWidgets('Responsive LayoutBuilder works on small and large screens',
+      (WidgetTester tester) async {
     // Test on small screen (phone in portrait)
     tester.view.physicalSize = const Size(360, 640);
     tester.view.devicePixelRatio = 1.0;
@@ -109,7 +108,9 @@ void main() {
     expect(find.byType(MyApp), findsOneWidget);
   });
 
-  testWidgets('Leaderboard dialog opens, displays seeded rankings and closes cleanly', (WidgetTester tester) async {
+  testWidgets(
+      'Leaderboard dialog opens, displays seeded rankings and closes cleanly',
+      (WidgetTester tester) async {
     await tester.pumpWidget(const MyApp());
     await tester.pump(const Duration(milliseconds: 50));
 
@@ -142,7 +143,8 @@ void main() {
     expect(find.text('HALL OF FAME'), findsNothing);
   });
 
-  testWidgets('Theme and skin shortcuts cycle successfully', (WidgetTester tester) async {
+  testWidgets('Theme and skin shortcuts cycle successfully',
+      (WidgetTester tester) async {
     await tester.pumpWidget(const MyApp());
     await tester.pump(const Duration(milliseconds: 50));
 
@@ -158,7 +160,8 @@ void main() {
     expect(find.text('FLAPPY BIRD'), findsOneWidget);
   });
 
-  testWidgets('Pause and resume toggle during active gameplay', (WidgetTester tester) async {
+  testWidgets('Pause and resume toggle during active gameplay',
+      (WidgetTester tester) async {
     await tester.pumpWidget(const MyApp());
     await tester.pump(const Duration(milliseconds: 50));
 
@@ -184,7 +187,9 @@ void main() {
     expect(find.text('0'), findsOneWidget);
   });
 
-  testWidgets('Screen adaptation with safe area padding and notch does not overflow', (WidgetTester tester) async {
+  testWidgets(
+      'Screen adaptation with safe area padding and notch does not overflow',
+      (WidgetTester tester) async {
     // Simulate iPhone 14/15/16 Pro with Dynamic Island (safe area top = 59, bottom = 34)
     tester.view.physicalSize = const Size(393, 852);
     tester.view.padding = const FakeViewPadding(top: 59, bottom: 34);
@@ -205,7 +210,8 @@ void main() {
     expect(find.text('0'), findsOneWidget);
   });
 
-  testWidgets('Ultra-compact landscape mobile screen renders cleanly', (WidgetTester tester) async {
+  testWidgets('Ultra-compact landscape mobile screen renders cleanly',
+      (WidgetTester tester) async {
     tester.view.physicalSize = const Size(640, 360);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(() => tester.view.resetPhysicalSize());
@@ -217,7 +223,9 @@ void main() {
     expect(find.byType(MyApp), findsOneWidget);
   });
 
-  testWidgets('Top HUD buttons are interactive on Ready screen without starting game', (WidgetTester tester) async {
+  testWidgets(
+      'Top HUD buttons are interactive on Ready screen without starting game',
+      (WidgetTester tester) async {
     await tester.pumpWidget(const MyApp());
     await tester.pump(const Duration(milliseconds: 50));
 
@@ -241,7 +249,8 @@ void main() {
     expect(find.text('0'), findsNothing);
   });
 
-  testWidgets('Audio toggle hotkey and HUD button toggle successfully', (WidgetTester tester) async {
+  testWidgets('Audio toggle hotkey and HUD button toggle successfully',
+      (WidgetTester tester) async {
     await tester.pumpWidget(const MyApp());
     await tester.pump(const Duration(milliseconds: 50));
 
@@ -259,7 +268,9 @@ void main() {
     expect(find.byIcon(Icons.volume_up_rounded), findsOneWidget);
   });
 
-  testWidgets('AudioManager triggers all sound effects and handles mute states safely', (WidgetTester tester) async {
+  testWidgets(
+      'AudioManager triggers all sound effects and handles mute states safely',
+      (WidgetTester tester) async {
     final audio = AudioManager.instance;
     await audio.init();
 
@@ -289,7 +300,9 @@ void main() {
     audio.dispose();
   });
 
-  test('World Biomes system provides all 7 distinct atmospheric worlds with progression requirements', () {
+  test(
+      'World Biomes system provides all 7 distinct atmospheric worlds with progression requirements',
+      () {
     expect(WorldBiome.values.length, 7);
     expect(WorldBiomeData.all.length, 7);
 
@@ -315,7 +328,8 @@ void main() {
     expect(WorldBiomeData.of(WorldBiome.dreamland).unlockGems, 350);
   });
 
-  test('Legendary Bird Collection features 14 birds across 5 distinct rarities', () {
+  test('Legendary Bird Collection features 14 birds across 5 distinct rarities',
+      () {
     expect(BirdRarity.values.length, 5);
     expect(BirdSkinId.values.length, 14);
     expect(BirdSkinConfig.all.length, 14);
@@ -330,10 +344,13 @@ void main() {
 
     expect(BirdSkinConfig.of(BirdSkinId.classic).gemCost, 0);
     expect(BirdSkinConfig.of(BirdSkinId.eternalPhoenix).gemCost, 700);
-    expect(BirdSkinConfig.of(BirdSkinId.eternalPhoenix).rarity, BirdRarity.mythical);
+    expect(BirdSkinConfig.of(BirdSkinId.eternalPhoenix).rarity,
+        BirdRarity.mythical);
   });
 
-  test('Power-Up system metadata and active progress calculations are mathematically sound', () {
+  test(
+      'Power-Up system metadata and active progress calculations are mathematically sound',
+      () {
     expect(PowerUpType.values.length, 5);
 
     for (final type in PowerUpType.values) {
@@ -353,7 +370,9 @@ void main() {
     expect(active.update(6.0), isFalse);
   });
 
-  test('Daily and Weekly challenges generate deterministically with valid targets', () {
+  test(
+      'Daily and Weekly challenges generate deterministically with valid targets',
+      () {
     final now = DateTime(2026, 11, 1);
     final daily = DailyChallenge.generateForDate(now);
     expect(daily.length, 3);
@@ -371,7 +390,9 @@ void main() {
     }
   });
 
-  test('Achievements system provides 7 distinct categories with career trophies', () {
+  test(
+      'Achievements system provides 7 distinct categories with career trophies',
+      () {
     expect(AchievementCategory.values.length, 7);
     final achievements = Achievement.initialList();
     expect(achievements.length, greaterThanOrEqualTo(20));
@@ -380,14 +401,14 @@ void main() {
     expect(categories.length, 7);
   });
 
-  testWidgets('First-time pilot name registration prompt appears only once before first flight and saves cleanly', (WidgetTester tester) async {
-    await score_storage.saveIsNameConfigured(false);
-    try {
-      final fn = File('flappy_name.txt');
-      if (fn.existsSync()) fn.deleteSync();
-      final fc = File('flappy_name_configured.txt');
-      if (fc.existsSync()) fc.deleteSync();
-    } catch (_) {}
+  testWidgets(
+      'First-time pilot name registration prompt appears only once before first flight and saves cleanly',
+      (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues({
+      'flappy_best_score': 0,
+      'flappy_name_configured': false,
+      'flappy_pilot_name': 'PILOT',
+    });
 
     await tester.pumpWidget(const MyApp());
     await tester.pump(const Duration(milliseconds: 50));

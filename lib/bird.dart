@@ -1,19 +1,8 @@
-// Math library for wing flapping sinusoidal calculations and angles
-import 'dart:math';
-
 // Flutter Material Design library for rendering widgets, transforms, and image filters
 import 'package:flutter/material.dart';
 
 // Game models for 14 bird skin configurations and rarities
 import 'game_models.dart';
-
-/// Legacy enum maintained for backward compatibility, mapped directly to BirdSkinId.
-enum BirdSkin {
-  classic,
-  phoenix,
-  cyber,
-  gold,
-}
 
 /// The visual widget responsible for drawing the flyer, applying skin shaders,
 /// rendering trailing aerodynamic wind streams, shield energy bubbles,
@@ -58,27 +47,21 @@ class MyBird extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // 1. Base flyer sprite loaded from assets with medium filtering for pixel clarity
-    Widget birdImage = Image.asset(
-      'images/flappybg.png',
-      fit: BoxFit.contain,
-      filterQuality: FilterQuality.medium,
-      alignment: const Alignment(-0.034, 0.0),
+    // 1. Base flyer: Dedicated pixel-perfect sprite asset for this skin
+    Widget body = SizedBox(
+      width: width,
+      height: height,
+      child: Image.asset(
+        skinConfig.assetPath,
+        width: width,
+        height: height,
+        fit: BoxFit.contain,
+        filterQuality: FilterQuality.medium,
+        alignment: const Alignment(-0.034, 0.0),
+      ),
     );
 
-    // 2. GPU Shader Color Filter
-    if (skinConfig.shaderColor != null) {
-      birdImage = ColorFiltered(
-        colorFilter: ColorFilter.mode(
-          skinConfig.shaderColor!,
-          skinConfig.blendMode,
-        ),
-        child: birdImage,
-      );
-    }
-
-    // 3. Optional ambient glow / aura
-    Widget body = birdImage;
+    // 2. Optional ambient glow / aura
     if (skinConfig.glowColor != null) {
       body = DecoratedBox(
         decoration: BoxDecoration(
@@ -91,30 +74,9 @@ class MyBird extends StatelessWidget {
             ),
           ],
         ),
-        child: birdImage,
+        child: body,
       );
     }
-
-    // 4. Wing flap procedural overlay
-    // Dynamically draws custom articulated wings that flap up and down with wingCycle
-    body = Stack(
-      alignment: Alignment.center,
-      clipBehavior: Clip.none,
-      children: [
-        body,
-        Positioned(
-          left: width * 0.18,
-          top: height * 0.28 + sin(wingCycle * pi * 2) * 5.0,
-          child: CustomPaint(
-            size: Size(width * 0.38, height * 0.28),
-            painter: _WingPainter(
-              color: skinConfig.shaderColor ?? const Color(0xFFFFD54F),
-              wingAngle: sin(wingCycle * pi * 2) * 0.45,
-            ),
-          ),
-        ),
-      ],
-    );
 
     // 5. Apply squash-and-stretch flap bounce
     if (flapPulse != 1.0) {
@@ -217,47 +179,6 @@ class MyBird extends StatelessWidget {
       ),
     );
   }
-}
-
-/// Custom painter for articulated wing flapping.
-class _WingPainter extends CustomPainter {
-  final Color color;
-  final double wingAngle;
-
-  const _WingPainter({
-    required this.color,
-    required this.wingAngle,
-  });
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas.save();
-    canvas.translate(size.width * 0.2, size.height * 0.5);
-    canvas.rotate(wingAngle);
-
-    final wingPaint = Paint()
-      ..color = Color.lerp(color, Colors.white, 0.25)!
-      ..style = PaintingStyle.fill;
-
-    final borderPaint = Paint()
-      ..color = Color.lerp(color, Colors.black, 0.35)!
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.4;
-
-    final path = Path()
-      ..moveTo(0, 0)
-      ..quadraticBezierTo(size.width * 0.6, -size.height * 0.8, size.width, -size.height * 0.3)
-      ..quadraticBezierTo(size.width * 0.7, size.height * 0.6, 0, size.height * 0.2)
-      ..close();
-
-    canvas.drawPath(path, wingPaint);
-    canvas.drawPath(path, borderPaint);
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(covariant _WingPainter oldDelegate) =>
-      oldDelegate.wingAngle != wingAngle || oldDelegate.color != color;
 }
 
 /// Custom painter that draws dual horizontal speed contrails tapering off behind the bird.

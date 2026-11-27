@@ -15,7 +15,7 @@ void main() async {
   const int sampleRate = 44100;
   const double bpm = 128.0;
   const double beatSec = 60.0 / bpm; // ~0.46875s per beat
-  const int numBars = 8;             // 8-bar loop = 32 beats = 15.0 seconds
+  const int numBars = 8; // 8-bar loop = 32 beats = 15.0 seconds
   const double loopDuration = numBars * 4 * beatSec; // 15.0 sec
   final int totalSamples = (loopDuration * sampleRate).round();
 
@@ -80,7 +80,8 @@ void main() async {
     final double bassEnv = exp(-bass16th * 8.0);
     // Square/Saw harmonics for modern electro punch
     final double bPhase = 2 * pi * baseBassFreq * t;
-    final double bassWave = sin(bPhase) * 0.6 + sin(bPhase * 2) * 0.3 + sin(bPhase * 3) * 0.1;
+    final double bassWave =
+        sin(bPhase) * 0.6 + sin(bPhase * 2) * 0.3 + sin(bPhase * 3) * 0.1;
     mix += bassWave * bassEnv * 0.32;
 
     // --- E. CATCHY LEAD ARCADIAN SYNTH ---
@@ -91,7 +92,9 @@ void main() async {
       final double leadEnv = exp(-stepFrac * 5.0);
       final double lPhase = 2 * pi * noteFreq * t;
       // Rich supersaw lead
-      final double lead = (sin(lPhase) * 0.5 + sin(lPhase * 1.008) * 0.25 + sin(lPhase * 0.992) * 0.25);
+      final double lead = (sin(lPhase) * 0.5 +
+          sin(lPhase * 1.008) * 0.25 +
+          sin(lPhase * 0.992) * 0.25);
       mix += lead * leadEnv * 0.26;
     }
 
@@ -141,7 +144,8 @@ void main() async {
   });
 
   // E. GAMEOVER: Modern arcade sweep drop (descending sci-fi powerdown)
-  _generateSound('${tempDir.path}/gameover.wav', duration: 0.75, generator: (t) {
+  _generateSound('${tempDir.path}/gameover.wav', duration: 0.75,
+      generator: (t) {
     final double f = 580.0 * exp(-t * 3.5) + 60.0;
     final double env = (1.0 - t / 0.75).clamp(0.0, 1.0) * exp(-t * 2.0);
     final double w1 = sin(2 * pi * f * t);
@@ -160,7 +164,8 @@ void main() async {
   _generateSound('${tempDir.path}/combo.wav', duration: 0.45, generator: (t) {
     final double f1 = 660.0 + 800.0 * pow(t / 0.45, 1.5);
     final double env = exp(-t * 5.0);
-    return (sin(2 * pi * f1 * t) * 0.7 + sin(2 * pi * f1 * 1.5 * t) * 0.3) * env;
+    return (sin(2 * pi * f1 * t) * 0.7 + sin(2 * pi * f1 * 1.5 * t) * 0.3) *
+        env;
   });
 
   // H. POWERUP: Futuristic charging riser sweep
@@ -175,7 +180,8 @@ void main() async {
   _generateSound('${tempDir.path}/shield.wav', duration: 0.40, generator: (t) {
     final double f = 320.0 * exp(-t * 9.0) + 110.0;
     final double env = exp(-t * 8.0);
-    final double wave = sin(2 * pi * f * t) * 0.7 + sin(2 * pi * f * 2.2 * t) * 0.3;
+    final double wave =
+        sin(2 * pi * f * t) * 0.7 + sin(2 * pi * f * 2.2 * t) * 0.3;
     return wave * env * 0.9;
   });
 

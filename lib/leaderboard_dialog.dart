@@ -2,27 +2,17 @@
 import 'package:flutter/material.dart';
 
 // Leaderboard and PlayerStats data models
+import 'game_state.dart';
 import 'leaderboard_model.dart';
 
 /// Modal dialog displaying the Hall of Fame Leaderboard and cumulative Pilot Career Statistics.
 class LeaderboardDialog extends StatefulWidget {
-  // The sorted list of top score entries to display
-  final List<LeaderboardEntry> leaderboard;
-
-  // The local player's cumulative career stats
-  final PlayerStats stats;
-
-  // The local player's current total Sky Gems wallet balance
-  final int totalGems;
-
-  // Optional callback executed when the dialog is dismissed
+  final GameState gameState;
   final VoidCallback? onClose;
 
   const LeaderboardDialog({
     super.key,
-    required this.leaderboard,
-    required this.stats,
-    this.totalGems = 0,
+    required this.gameState,
     this.onClose,
   });
 
@@ -34,22 +24,30 @@ class _LeaderboardDialogState extends State<LeaderboardDialog> {
   // Tracks active segmented tab: 0 = High Score Leaderboard, 1 = Career Pilot Stats
   int _selectedTab = 0;
 
+  List<LeaderboardEntry> get _leaderboard => widget.gameState.leaderboard;
+  PlayerStats get _stats => widget.gameState.stats;
+  int get _totalGems => widget.gameState.gems;
+
   @override
   Widget build(BuildContext context) {
     final screenH = MediaQuery.sizeOf(context).height;
     final maxH = (screenH * 0.88).clamp(280.0, 540.0);
 
     return Dialog(
-      backgroundColor: Colors.transparent, // Allows custom rounded parchment background
+      backgroundColor:
+          Colors.transparent, // Allows custom rounded parchment background
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       child: Center(
         child: Container(
           // Constraints ensure dialog looks crisp on mobile screens and does not over-expand on desktop
           constraints: BoxConstraints(maxWidth: 420, maxHeight: maxH),
           decoration: BoxDecoration(
-            color: const Color(0xFFDED895), // Retro Flappy parchment gold background
+            color: const Color(
+                0xFFDED895), // Retro Flappy parchment gold background
             borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: const Color(0xFF558022), width: 4), // Chunky green arcade border
+            border: Border.all(
+                color: const Color(0xFF558022),
+                width: 4), // Chunky green arcade border
             boxShadow: const [
               BoxShadow(
                 color: Colors.black87,
@@ -78,7 +76,9 @@ class _LeaderboardDialogState extends State<LeaderboardDialog> {
                 ),
                 child: Row(
                   children: [
-                    const SizedBox(width: 28), // Balances the close button on the right for true centering
+                    const SizedBox(
+                        width:
+                            28), // Balances the close button on the right for true centering
                     const Expanded(
                       child: Text(
                         'HALL OF FAME',
@@ -267,7 +267,7 @@ class _LeaderboardDialogState extends State<LeaderboardDialog> {
 
   /// Builds the scrollable list of Top 10 high scores with rank medals.
   Widget _buildLeaderboardTab() {
-    if (widget.leaderboard.isEmpty) {
+    if (_leaderboard.isEmpty) {
       return const Center(
         child: Text(
           'No records yet. Be the first!',
@@ -282,9 +282,9 @@ class _LeaderboardDialogState extends State<LeaderboardDialog> {
 
     return ListView.builder(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      itemCount: widget.leaderboard.length,
+      itemCount: _leaderboard.length,
       itemBuilder: (context, index) {
-        final entry = widget.leaderboard[index];
+        final entry = _leaderboard[index];
         final rank = index + 1;
 
         Color rankColor = const Color(0xFF706733);
@@ -332,9 +332,8 @@ class _LeaderboardDialogState extends State<LeaderboardDialog> {
                 rank == 1 ? const Color(0xFFFFF9C4) : const Color(0xFFF7F3D0),
             borderRadius: BorderRadius.circular(10),
             border: Border.all(
-              color: rank == 1
-                  ? const Color(0xFFFFB300)
-                  : const Color(0xFFB8AE67),
+              color:
+                  rank == 1 ? const Color(0xFFFFB300) : const Color(0xFFB8AE67),
               width: rank == 1 ? 2 : 1,
             ),
           ),
@@ -360,7 +359,7 @@ class _LeaderboardDialogState extends State<LeaderboardDialog> {
                       overflow: TextOverflow.ellipsis,
                     ),
                     Text(
-                      '${entry.date} • ${entry.medal} Medal',
+                      '${entry.title} • ${entry.medal} Medal',
                       style: const TextStyle(
                         fontSize: 10,
                         color: Color(0xFF706733),
@@ -373,8 +372,7 @@ class _LeaderboardDialogState extends State<LeaderboardDialog> {
 
               // Score tag pill
               Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
                   color: const Color(0xFF4CAF50),
                   borderRadius: BorderRadius.circular(6),
@@ -402,24 +400,24 @@ class _LeaderboardDialogState extends State<LeaderboardDialog> {
       child: Column(
         children: [
           // Best Score row
-          _buildStatRow('Best High Score', '${widget.stats.bestScore}',
+          _buildStatRow('Best High Score', '${_stats.bestScore}',
               Icons.emoji_events, const Color(0xFFFFB300)),
           const SizedBox(height: 8),
 
           // Total games played
-          _buildStatRow('Games Played', '${widget.stats.gamesPlayed}',
+          _buildStatRow('Games Played', '${_stats.gamesPlayed}',
               Icons.sports_esports, const Color(0xFF2196F3)),
           const SizedBox(height: 8),
 
           // Total flaps / taps
-          _buildStatRow('Total Flaps', '${widget.stats.totalFlaps}',
-              Icons.touch_app, const Color(0xFF4CAF50)),
+          _buildStatRow('Total Flaps', '${_stats.totalFlaps}', Icons.touch_app,
+              const Color(0xFF4CAF50)),
           const SizedBox(height: 8),
 
           // Average score per game
           _buildStatRow(
             'Average Score',
-            widget.stats.averageScore.toStringAsFixed(1),
+            _stats.averageScore.toStringAsFixed(1),
             Icons.speed_rounded,
             const Color(0xFF9C27B0),
           ),
@@ -428,7 +426,7 @@ class _LeaderboardDialogState extends State<LeaderboardDialog> {
           // Total Lifetime Sky Gems Collected
           _buildStatRow(
             'Sky Gems Collected',
-            '${widget.stats.totalGemsCollected}',
+            '${_stats.totalGemsCollected}',
             Icons.diamond_rounded,
             const Color(0xFFFFD700),
           ),
@@ -437,7 +435,7 @@ class _LeaderboardDialogState extends State<LeaderboardDialog> {
           // Current Sky Gems Wallet Balance
           _buildStatRow(
             'Current Gem Wallet',
-            '${widget.totalGems}',
+            '$_totalGems',
             Icons.account_balance_wallet_rounded,
             const Color(0xFF00E5FF),
           ),

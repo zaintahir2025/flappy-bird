@@ -77,9 +77,9 @@ class MyBarriers extends StatelessWidget {
       colors: [
         Color.lerp(secondary, Colors.white, 0.35)!, // Specular rim
         Color.lerp(secondary, Colors.white, 0.12)!, // Upper bevel
-        secondary,                                 // Base body
-        Color.lerp(secondary, Colors.black, 0.20)!,// Shadow slope
-        Color.lerp(secondary, Colors.black, 0.45)!,// Ambient occluded shadow
+        secondary, // Base body
+        Color.lerp(secondary, Colors.black, 0.20)!, // Shadow slope
+        Color.lerp(secondary, Colors.black, 0.45)!, // Ambient occluded shadow
       ],
       stops: const [0.0, 0.15, 0.50, 0.85, 1.0],
     );

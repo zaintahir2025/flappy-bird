@@ -1,6 +1,7 @@
 // Standard math library for trigonometry, randomness, and clamps
 import 'dart:async';
 import 'dart:math';
+import 'dart:ui' as ui;
 
 // Core Flutter UI and layout widgets
 import 'package:flutter/material.dart';
@@ -14,11 +15,8 @@ import 'package:flutter/services.dart';
 // Multi-channel audio engine
 import 'audio_manager.dart';
 
-// High-tech 3D obstacle pylons
-import 'barriers.dart';
-
-// Animated flyer sprite with GPU skin shaders, wings, shield bubble, and trails
-import 'bird.dart';
+import 'bird_face_asset.dart';
+import 'feedback.dart';
 
 // Game models for worlds, 14 birds, quests, achievements, power-ups, and settings
 import 'game_models.dart';
@@ -33,31 +31,9 @@ import 'settings_dialog.dart';
 import 'skin_shop_dialog.dart';
 import 'world_select_dialog.dart';
 
-// Cross-platform persistence adapter (File I/O on mobile/desktop, localStorage on web)
-import 'score_storage.dart' as score_storage;
-
-/// The distinct operating states of the Skybound game engine.
-enum GameStatus {
-  ready,    // Idle hover in the sky, world intro banner, waiting for first tap
-  playing,  // Active flight with live physics, scrolling obstacles, collectibles & power-ups
-  paused,   // Ticker physics suspended; pause modal shown
-  gameOver, // Flyer crashed; falling to ground and opening score results card
-}
-
-/// Represents an obstacle column pair with a clearance gap.
-class PipePair {
-  double x;
-  double topHeight;
-  double gapHeight;
-  bool passed;
-
-  PipePair({
-    required this.x,
-    required this.topHeight,
-    required this.gapHeight,
-    this.passed = false,
-  });
-}
+import 'game_engine.dart';
+import 'game_scene_painter.dart';
+import 'game_state.dart';
 
 /// Master game widget hosting the physics engine, render stack, and user controls.
 class HomePage extends StatefulWidget {
@@ -76,72 +52,74 @@ class _HomePageState extends State<HomePage>
   // Keyboard capture focus node for desktop/web
   final FocusNode _focusNode = FocusNode();
 
-  // Current operating state (starts in 'ready' mode)
-  GameStatus _status = GameStatus.ready;
+  // Rendering repaint notifier and cached Paints/Shaders
+  final ValueNotifier<int> _renderNotifier = ValueNotifier<int>(0);
+  final BiomePaintCache _paintCache = BiomePaintCache();
+  ui.Image? _birdSpriteImage;
+  final Map<BirdSkinId, ui.Image> _skinSpriteImages = {};
 
-  // Round stats & scores
-  int _score = 0;
-  int _bestScore = 0;
-  bool _isNewHighScore = false;
-  int _flapsThisGame = 0;
-  int _streak = 0;
-  int _gemsThisGame = 0;
-  int _gemPickupsThisGame = 0;
-  int _totalGems = 0;
-  double _gemCounterScale = 1.0;
-
-  // Sound enabled state
-  bool _soundEnabled = true;
-
-  // Input debounce timestamp on crash
-  DateTime? _gameOverTime;
-
-  // Active Bird Skin & World
-  String _activeSkinId = 'classic';
-  String _activeWorldId = 'sunrise_valley';
-  List<String> _unlockedSkins = ['classic'];
-  List<String> _unlockedWorlds = ['sunrise_valley'];
-
-  // Quests, Achievements, Leaderboard & Settings
-  List<DailyChallenge> _dailyChallenges = [];
-  List<WeeklyChallenge> _weeklyChallenges = [];
-  List<Achievement> _achievements = [];
-  List<LeaderboardEntry> _leaderboard = List.from(LeaderboardEntry.defaultLeaderboard);
-  PlayerStats _playerStats = const PlayerStats();
-  String _pilotName = 'PILOT';
-  bool _hasConfiguredName = false;
-  GameSettings _settings = const GameSettings();
-  bool _recordSubmittedThisRound = false;
+  // Pure Dart physics & game engine
+  late final GameEngine _engine;
 
   // Viewport dimensions
   double _arenaWidth = 400.0;
   double _skyHeight = 560.0;
+  double _arenaHeight = 700.0;
 
-  // Bird physics & dimensions
-  static const double _birdVisualSize = 64.0;
-  static const double _birdCollisionRadius = 8.5; // Precision circular hitbox (ultra-forgiving, perfectly matches visual body core)
+  // Engine state delegations
+  GameStatus get _status => _engine.status;
+  int get _score => _engine.score;
+  int get _streak => _engine.streak;
+  int get _gemsThisGame => _engine.gemsThisGame;
+  int get _gemPickupsThisGame => _engine.gemPickupsThisGame;
+  int get _flapsThisGame => _engine.flapsThisGame;
+  bool get _isNewHighScore => _engine.isNewHighScore;
+  int get _bestScore => _gameState.bestScore;
 
-  double _birdX = 100.0;
-  double _birdY = 250.0;
-  double _velocity = 0.0;
-  double _rotation = 0.0;
-  double _readyHoverTime = 0.0;
-  double _worldTime = 0.0;
-  double _flapPulse = 1.0;
-  double _wingCycle = 0.0;
+  double get _birdX => _engine.birdX;
+  double get _birdY => _engine.birdY;
+  double get _worldTime => _engine.worldTime;
+  double get _screenShakeIntensity => _engine.screenShakeIntensity;
+  double get _worldIntroTimer => _engine.worldIntroTimer;
+  set _worldIntroTimer(double val) => _engine.worldIntroTimer = val;
 
-  // Screen shake effect
-  double _screenShakeIntensity = 0.0;
+  double get _scale => _engine.scale;
+  double get _pipeWidth => _engine.pipeWidth;
+  double get _currentPipeSpeed => _engine.currentPipeSpeed;
 
-  // World intro banner timer
-  double _worldIntroTimer = 0.0;
+  List<PipePair> get _pipes => _engine.pipes;
+  List<FloatingGem> get _gems => _engine.gems;
+  List<PowerUpItem> get _powerUpItems => _engine.powerUpItems;
+  List<ActivePowerUp> get _activePowerUps => _engine.activePowerUps;
+
+  bool get _is2xMultiplier => _engine.is2xMultiplier;
+
+  DateTime? get _gameOverTime => _engine.gameOverTime;
+
+  // Single source of truth for persistent player state
+  late final GameState _gameState;
+
+  // View & HUD effects
+  double _gemCounterScale = 1.0;
+  double _scoreScale = 1.0;
+
+  // Sound enabled state
+  bool _soundEnabled = true;
+
+  // GameState delegations
+  int get _totalGems => _gameState.gems;
+  String get _activeSkinId => _gameState.activeSkinId;
+  String get _activeWorldId => _gameState.activeWorldId;
+  List<LeaderboardEntry> get _leaderboard => _gameState.leaderboard;
+  PlayerStats get _playerStats => _gameState.stats;
+  String get _pilotName => _gameState.pilotName;
+  bool get _hasConfiguredName => _gameState.hasConfiguredName;
+  GameSettings get _settings => _gameState.settings;
+  bool _recordSubmittedThisRound = false;
 
   // In-flight achievement unlock notification
   String? _unlockedToastMessage;
   double _toastTimer = 0.0;
-
-  // Physics constants & dimensions
-  static const double _pipeWidth = 68.0;
 
   // Modal safety flag to freeze ticker when dialogs are open
   bool _isModalOpen = false;
@@ -150,64 +128,33 @@ class _HomePageState extends State<HomePage>
   Timer? _gameOverSfxTimer;
   Timer? _callSignTimer;
 
-  // Dynamic progressive difficulty curve:
-  // Starts ultra-welcoming, floaty & easy at score 0, gradually scaling up to master arcade challenge at score 40+
-  double get _difficultyProgress => (_score / 40.0).clamp(0.0, 1.0);
-
-  // Progressive physics:
-  // At score 0: gentle floaty gravity (460 px/s²) and buoyant jump (-240 px/s)
-  // At score 40+: classic snappy arcade gravity (740 px/s²) and fast jump (-305 px/s)
-  double get _currentGravity => 460.0 + (_difficultyProgress * 280.0);
-  double get _currentJumpVelocity => -240.0 - (_difficultyProgress * 65.0);
-  double get _currentMaxFallSpeed => 290.0 + (_difficultyProgress * 110.0);
-
-  // Pipe horizontal scrolling speed (starts very gentle at 90 px/s, scales up to 165 px/s)
-  double get _currentPipeSpeed {
-    final base = 90.0 + (_difficultyProgress * 75.0);
-    return _isSlowMo ? base * 0.60 : base;
-  }
-
-  // Pipe gap (starts very generous at 270px, scales down to 160px at score 40+)
-  // Dynamically bounds to available sky height so ultra-compact landscape screens never throw
-  double _getDynamicGap(double skyH) {
-    final double absoluteMax = (skyH - 65.0).clamp(90.0, 280.0);
-    final double maxGap = min(absoluteMax, (skyH * 0.44).clamp(190.0, 270.0));
-    final double minGap = min(maxGap - 30.0, (skyH * 0.27).clamp(120.0, 160.0));
-    return (maxGap - (_difficultyProgress * (maxGap - minGap))).clamp(85.0, absoluteMax);
-  }
-
-  // Pipe horizontal spacing (starts wide at 360px, scales down to 230px)
-  double _getDynamicSpacing(double arenaW) {
-    return (arenaW * 0.95 - (_difficultyProgress * 90.0)).clamp(230.0, 380.0);
-  }
-
-  // Active Power-Ups
-  final List<ActivePowerUp> _activePowerUps = [];
-  final List<PowerUpItem> _powerUpItems = [];
-  double _shieldInvulnerableTime = 0.0;
-
-  // Obstacles, Collectibles, and Particles
+  // Collectibles and Particles
   final Random _random = Random();
-  final List<PipePair> _pipes = [];
-  final List<FloatingGem> _gems = [];
   final List<FloatingPopupText> _floatingTexts = [];
   final List<FlapRing> _flapRings = [];
   final List<Particle> _particles = [];
   final List<AmbientParticle> _ambientParticles = [];
   late final List<NightStar> _stars;
-  double _pipeSpacing = 240.0;
 
   // Scrolling parallax offsets
   double _groundScroll = 0.0;
   double _cloudScroll = 0.0;
   double _mountainScroll = 0.0;
-  double _scoreScale = 1.0;
 
   @override
   void initState() {
     super.initState();
     _stars = NightStar.generate(45);
+    _gameState = GameState();
+    _gameState.addListener(() {
+      if (mounted) setState(() {});
+    });
+    _initEngine();
     _loadAllData();
+    _loadBirdImage();
+    getFlappyFaceOverlay().then((_) {
+      if (mounted) _renderNotifier.value++;
+    });
     AudioManager.instance.init();
 
     _ticker = createTicker(_onTick);
@@ -220,101 +167,353 @@ class _HomePageState extends State<HomePage>
     });
   }
 
+  void _initEngine() {
+    _engine = GameEngine();
+
+    _engine.onScore = (pts, score, streak) {
+      _scoreScale = 1.35;
+      if (_soundEnabled) {
+        AudioManager.instance.playScore();
+        SystemSound.play(SystemSoundType.click);
+      }
+      _triggerHaptic(HapticFeedbackType.light);
+      _burstSparkles(_birdX + 20, _birdY, _currentSkinConfig.particleColor);
+      _updateMissionProgress(scoreAdd: pts, streakVal: streak);
+    };
+
+    _engine.onGemCollected = (gemVal, x, y) {
+      _gameState.addGems(gemVal);
+      _scoreScale = 1.38;
+      _gemCounterScale = 1.45;
+      if (_soundEnabled) {
+        AudioManager.instance.playGem();
+        SystemSound.play(SystemSoundType.click);
+      }
+      _triggerHaptic(HapticFeedbackType.medium);
+      _burstSparkles(x, y, const Color(0xFFFFD700));
+
+      final popupText =
+          _is2xMultiplier ? '+$gemVal GEMS (2X)!' : '+$gemVal GEMS!';
+      _floatingTexts.add(
+        FloatingPopupText(
+          x: x,
+          y: y - 14,
+          text: popupText,
+          color: const Color(0xFFFFD54F),
+        ),
+      );
+
+      _updateMissionProgress(gemsAdd: gemVal);
+    };
+
+    _engine.onPowerUpActivated = (type) {
+      final data = PowerUpData.of(type);
+      if (_soundEnabled) {
+        AudioManager.instance.playPowerUp();
+      }
+      _triggerHaptic(HapticFeedbackType.light);
+      _floatingTexts.add(
+        FloatingPopupText(
+          x: _birdX + 20,
+          y: _birdY - 28,
+          text: data.label,
+          color: data.color,
+        ),
+      );
+      _burstSparkles(_birdX, _birdY, data.color);
+      _updateMissionProgress(powerUpAdd: 1);
+    };
+
+    _engine.onShieldDeflected = (x, y) {
+      if (_soundEnabled) AudioManager.instance.playShield();
+      _triggerHaptic(HapticFeedbackType.medium);
+      _burstSparkles(x, y, const Color(0xFF00E5FF));
+      _floatingTexts.add(
+        FloatingPopupText(
+          x: x,
+          y: y - 20,
+          text: 'SHIELD DEFLECTED!',
+          color: const Color(0xFF00E5FF),
+        ),
+      );
+    };
+
+    _engine.onGameOver = () {
+      _gameOverSfxTimer?.cancel();
+      _callSignTimer?.cancel();
+      AudioManager.instance.stopBgm();
+      if (_soundEnabled) {
+        AudioManager.instance.playHit();
+        _gameOverSfxTimer = Timer(const Duration(milliseconds: 220), () {
+          if (mounted && _status == GameStatus.gameOver && _soundEnabled) {
+            AudioManager.instance.playGameOver();
+          }
+        });
+        SystemSound.play(SystemSoundType.alert);
+      }
+
+      _triggerHaptic(HapticFeedbackType.heavy);
+      _burstSparkles(_birdX, _birdY, const Color(0xFFFF5252));
+
+      final newStats = _playerStats.copyWith(
+        gamesPlayed: _playerStats.gamesPlayed + 1,
+        totalFlaps: _playerStats.totalFlaps + _flapsThisGame,
+        totalScore: _playerStats.totalScore + _score,
+        bestScore: max(_playerStats.bestScore, _bestScore),
+        totalGemsCollected: _playerStats.totalGemsCollected + _gemsThisGame,
+      );
+      _gameState.updatePlayerStats(newStats);
+
+      _recordSubmittedThisRound = false;
+
+      if (_score > 0 && _isHighScoreQualified(_score)) {
+        _submitScoreToLeaderboard(_pilotName);
+      }
+    };
+
+    _engine.onFlap = (x, y) {
+      _flapRings.add(
+        FlapRing(
+          x: x,
+          y: y,
+          color: _currentSkinConfig.particleColor,
+        ),
+      );
+
+      final skin = _currentSkinConfig;
+      for (int i = 0; i < 5; i++) {
+        final angle = pi * 0.5 + (_random.nextDouble() - 0.5) * 1.2;
+        final speed = 60.0 + _random.nextDouble() * 120.0;
+        _particles.add(
+          Particle(
+            x: x - 12,
+            y: y + 6,
+            vx: cos(angle) * speed,
+            vy: sin(angle) * speed,
+            size: 2.5 + _random.nextDouble() * 2.5,
+            color: skin.particleColor,
+            trailType: skin.trailType,
+          ),
+        );
+      }
+
+      if (_soundEnabled) {
+        AudioManager.instance.playFlap();
+        SystemSound.play(SystemSoundType.click);
+      }
+      _triggerHaptic(HapticFeedbackType.selection);
+      _updateMissionProgress(flapsAdd: 1);
+    };
+
+    _engine.onComboMilestone = (streak, message) {
+      if (_soundEnabled) AudioManager.instance.playCombo();
+      final Color col = streak == 3
+          ? const Color(0xFF00E5FF)
+          : streak == 5
+              ? const Color(0xFFFF9100)
+              : const Color(0xFFFFD700);
+      _floatingTexts.add(
+        FloatingPopupText(
+          x: _birdX + 30,
+          y: _birdY - 26,
+          text: message,
+          color: col,
+        ),
+      );
+    };
+
+    _engine.onHighScore = (newBest) {
+      _gameState.saveBestScore(newBest);
+    };
+  }
+
+  @override
+  void reassemble() {
+    super.reassemble();
+    _loadBirdImage();
+    getFlappyFaceOverlay().then((_) {
+      if (mounted) _renderNotifier.value++;
+    });
+  }
+
   @override
   void dispose() {
     _gameOverSfxTimer?.cancel();
     _callSignTimer?.cancel();
     _ticker.dispose();
     _focusNode.dispose();
+    _renderNotifier.dispose();
+    _gameState.dispose();
     AudioManager.instance.dispose();
     super.dispose();
   }
 
-  Future<void> _loadAllData() async {
+  static final Map<BirdSkinId, (Color primary, Color highlight)> _skinPalettes =
+      {
+    BirdSkinId.classic: (const Color(0xFFFEC400), const Color(0xFFFFE0B2)),
+    BirdSkinId.bluebird: (const Color(0xFF1E88E5), const Color(0xFF90CAF9)),
+    BirdSkinId.yellowbird: (const Color(0xFFFFD600), const Color(0xFFFFF59D)),
+    BirdSkinId.golden: (const Color(0xFFFFB300), const Color(0xFFFFE082)),
+    BirdSkinId.jungle: (const Color(0xFF43A047), const Color(0xFFA5D6A7)),
+    BirdSkinId.arctic: (const Color(0xFF00B0FF), const Color(0xFFE1F5FE)),
+    BirdSkinId.phoenix: (const Color(0xFFFF3D00), const Color(0xFFFFAB91)),
+    BirdSkinId.cyber: (const Color(0xFF00E5FF), const Color(0xFF84FFFF)),
+    BirdSkinId.shadow: (const Color(0xFF311B92), const Color(0xFF7E57C2)),
+    BirdSkinId.galaxyPhoenix: (
+      const Color(0xFF8E24AA),
+      const Color(0xFFE1BEE7)
+    ),
+    BirdSkinId.thunderBird: (const Color(0xFFFF6F00), const Color(0xFFFFF59D)),
+    BirdSkinId.dragonBird: (const Color(0xFFC62828), const Color(0xFFFF8A80)),
+    BirdSkinId.celestialBird: (
+      const Color(0xFFB2EBF2),
+      const Color(0xFFFFFFFF)
+    ),
+    BirdSkinId.eternalPhoenix: (
+      const Color(0xFFFF6D00),
+      const Color(0xFFFFE082)
+    ),
+  };
+
+  Future<void> _loadBirdImage() async {
     try {
-      final best = await score_storage.loadBestScore();
-      final hasName = await score_storage.hasSavedPlayerName();
-      final configured = await score_storage.loadIsNameConfigured();
-      if (mounted) {
-        setState(() {
-          _bestScore = best;
-          _hasConfiguredName = configured || hasName;
-        });
-      }
+      await getFlappyFaceOverlay();
+      final data = await rootBundle.load('images/flappybg.png');
+      final codec = await ui.instantiateImageCodec(data.buffer.asUint8List());
+      final frame = await codec.getNextFrame();
+      _birdSpriteImage = frame.image;
+      _skinSpriteImages[BirdSkinId.classic] = frame.image;
+
+      await _loadAllSkinSprites(frame.image);
     } catch (_) {}
-
-    try {
-      final gems = await score_storage.loadTotalGems();
-      final board = await score_storage.loadLeaderboard();
-      final stats = await score_storage.loadPlayerStats();
-      final name = await score_storage.loadLastPlayerName();
-      final skins = await score_storage.loadUnlockedSkins();
-      final worlds = await score_storage.loadUnlockedWorlds();
-      final skinId = await score_storage.loadActiveSkin();
-      final worldId = await score_storage.loadActiveWorld();
-      final now = DateTime.now();
-      final daily = await score_storage.loadDailyChallenges(now);
-      final weekly = await score_storage.loadWeeklyChallenges(now);
-      final achievements = await score_storage.loadAchievements();
-      final settings = await score_storage.loadGameSettings();
-
-      if (mounted) {
-        setState(() {
-          _totalGems = gems;
-          _leaderboard = board;
-          _playerStats = stats;
-          _pilotName = name;
-          _unlockedSkins = skins;
-          _unlockedWorlds = worlds;
-          _activeSkinId = skinId;
-          _activeWorldId = worldId;
-          _dailyChallenges = daily;
-          _weeklyChallenges = weekly;
-          _achievements = achievements;
-          _settings = settings;
-
-          _soundEnabled = !AudioManager.instance.isMuted;
-          AudioManager.instance.setVolumes(
-            musicVolume: settings.isMusicEnabled ? settings.musicVolume : 0.0,
-            sfxVolume: settings.isSfxEnabled ? settings.sfxVolume : 0.0,
-          );
-        });
-      }
-    } catch (_) {}
+    _renderNotifier.value++;
   }
 
-  WorldBiomeData get _currentWorldData => WorldBiomeData.fromId(_activeWorldId);
-  BirdSkinConfig get _currentSkinConfig => BirdSkinConfig.fromStringId(_activeSkinId);
-
-  bool get _hasShield => _activePowerUps.any((p) => p.type == PowerUpType.shield);
-  bool get _isGhost => _activePowerUps.any((p) => p.type == PowerUpType.ghost);
-  bool get _isSlowMo => _activePowerUps.any((p) => p.type == PowerUpType.slowMotion);
-  bool get _isMagnet => _activePowerUps.any((p) => p.type == PowerUpType.magnet);
-  bool get _is2xMultiplier => _activePowerUps.any((p) => p.type == PowerUpType.scoreMultiplier);
-
-  BirdSkinConfig? get _nextLockedSkin {
+  Future<void> _loadAllSkinSprites(ui.Image masterImage) async {
     for (final skin in BirdSkinConfig.all) {
-      if (!_unlockedSkins.contains(skin.id) && skin.gemCost > 0) {
-        return skin;
+      if (skin.id == BirdSkinId.classic) continue;
+      try {
+        final data = await rootBundle.load(skin.assetPath);
+        final codec = await ui.instantiateImageCodec(data.buffer.asUint8List());
+        final frame = await codec.getNextFrame();
+        _skinSpriteImages[skin.id] = frame.image;
+      } catch (_) {
+        // Fallback: generate in memory from masterImage
+        final palette = _skinPalettes[skin.id];
+        if (palette != null) {
+          final generated = await _generateSkinSpriteInMemory(
+              masterImage, palette.$1, palette.$2);
+          if (generated != null) {
+            _skinSpriteImages[skin.id] = generated;
+          }
+        }
       }
     }
-    return null;
+    _renderNotifier.value++;
   }
 
+  Future<ui.Image?> _generateSkinSpriteInMemory(
+    ui.Image source,
+    Color primary,
+    Color highlight,
+  ) async {
+    try {
+      final byteData =
+          await source.toByteData(format: ui.ImageByteFormat.rawRgba);
+      if (byteData == null) return null;
+      final bytes = Uint8List.fromList(byteData.buffer.asUint8List());
+      final width = source.width;
+      final height = source.height;
+
+      final pr = (primary.toARGB32() >> 16) & 0xFF;
+      final pg = (primary.toARGB32() >> 8) & 0xFF;
+      final pb = primary.toARGB32() & 0xFF;
+
+      final hr = (highlight.toARGB32() >> 16) & 0xFF;
+      final hg = (highlight.toARGB32() >> 8) & 0xFF;
+      final hb = highlight.toARGB32() & 0xFF;
+
+      for (int y = 0; y < height; y++) {
+        for (int x = 0; x < width; x++) {
+          final index = (y * width + x) * 4;
+          final a = bytes[index + 3];
+          if (a < 25) continue;
+
+          final r = bytes[index];
+          final g = bytes[index + 1];
+          final b = bytes[index + 2];
+
+          // 1. Beak / Lips: 100% UNTOUCHED (Orange upper lip, red lower lip, black mouth lines)
+          final isBeak = (r > 50 && g < 70 && b < 70 && y >= height * 0.45) ||
+              (r > 150 && g <= 165 && (r - g) > 35) ||
+              (r > 120 && g <= 170 && b < 80 && y >= height * 0.45);
+          if (isBeak) continue;
+
+          // 2. Eye & Neutral protection (black outline, white sclera, cyan gleam, white belly)
+          final diffRG = (r - g).abs();
+          final diffGB = (g - b).abs();
+          final diffRB = (r - b).abs();
+          final maxDiff = diffRG > diffGB
+              ? (diffRG > diffRB ? diffRG : diffRB)
+              : (diffGB > diffRB ? diffGB : diffRB);
+          if (maxDiff < 35) continue;
+          if (g > 140 && b > 140 && b > r + 15) continue; // Cyan gleam
+
+          // 3. Yellow plumage recoloring
+          final isYellowHighlight =
+              (r >= 215 && g >= 170 && b >= 75 && b <= 225);
+          final isYellowBase = (r >= 185 && g >= 150 && b < 75);
+
+          if (isYellowHighlight) {
+            bytes[index] = hr;
+            bytes[index + 1] = hg;
+            bytes[index + 2] = hb;
+          } else if (isYellowBase) {
+            bytes[index] = pr;
+            bytes[index + 1] = pg;
+            bytes[index + 2] = pb;
+          }
+        }
+      }
+
+      final completer = Completer<ui.Image>();
+      ui.decodeImageFromPixels(
+        bytes,
+        width,
+        height,
+        ui.PixelFormat.rgba8888,
+        completer.complete,
+      );
+      return await completer.future;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _loadAllData() async {
+    await _gameState.loadAllData();
+    _engine.bestScore = _gameState.bestScore;
+    _soundEnabled = !AudioManager.instance.isMuted;
+    if (mounted) setState(() {});
+  }
+
+  WorldBiomeData get _currentWorldData => _gameState.currentWorldData;
+  BirdSkinConfig get _currentSkinConfig => _gameState.currentSkinConfig;
+  BirdSkinConfig? get _nextLockedSkin => _gameState.nextLockedSkin;
+
   void _triggerHaptic(HapticFeedbackType type) {
-    if (!_settings.isHapticsEnabled) return;
     switch (type) {
       case HapticFeedbackType.light:
-        HapticFeedback.lightImpact();
+        GameFeedback.light();
         break;
       case HapticFeedbackType.medium:
-        HapticFeedback.mediumImpact();
+        GameFeedback.medium();
         break;
       case HapticFeedbackType.heavy:
-        HapticFeedback.heavyImpact();
+        GameFeedback.heavy();
         break;
       case HapticFeedbackType.selection:
-        HapticFeedback.selectionClick();
+        GameFeedback.selection();
         break;
     }
   }
@@ -324,15 +523,12 @@ class _HomePageState extends State<HomePage>
     final currentIndex = allWorlds.indexWhere((w) => w.id == _activeWorldId);
     final nextWorld = allWorlds[(currentIndex + 1) % allWorlds.length];
 
-    setState(() {
-      _activeWorldId = nextWorld.id;
-      _worldIntroTimer = 2.2;
-      _initPipes(_skyHeight, _arenaWidth);
-    });
+    _gameState.setActiveWorld(nextWorld.id);
+    _worldIntroTimer = 2.2;
+    _initPipes(_skyHeight, _arenaWidth);
 
     AudioManager.instance.playClick();
     _triggerHaptic(HapticFeedbackType.selection);
-    score_storage.saveActiveWorld(_activeWorldId);
   }
 
   void _cycleSkin() {
@@ -340,13 +536,10 @@ class _HomePageState extends State<HomePage>
     final currentIndex = allSkins.indexWhere((s) => s.id.name == _activeSkinId);
     final nextSkin = allSkins[(currentIndex + 1) % allSkins.length];
 
-    setState(() {
-      _activeSkinId = nextSkin.id.name;
-    });
+    _gameState.setActiveSkin(nextSkin.id.name);
 
     AudioManager.instance.playClick();
     _triggerHaptic(HapticFeedbackType.selection);
-    score_storage.saveActiveSkin(_activeSkinId);
   }
 
   void _toggleSound() {
@@ -369,26 +562,8 @@ class _HomePageState extends State<HomePage>
   }
 
   void _initPipes(double skyH, double arenaW) {
-    _pipes.clear();
-    _gems.clear();
-    _powerUpItems.clear();
     _floatingTexts.clear();
-    _activePowerUps.clear();
-    _pipeSpacing = _getDynamicSpacing(arenaW);
-
-    // Initial setup:
-    // First pipe is placed comfortably on the right side of the arena (arenaW * 0.90) in all display sizes,
-    // with a massive, welcoming 270px canyon gap centered directly at the bird's cruising height (skyH * 0.40).
-    final double firstPipeX = arenaW * 0.90;
-    for (int i = 0; i < 3; i++) {
-      final pipe = PipePair(
-        x: firstPipeX + (i * _pipeSpacing),
-        topHeight: 120.0,
-        gapHeight: 270.0,
-      );
-      _randomizePipe(pipe, skyH, isFirstPipe: i == 0);
-      _pipes.add(pipe);
-    }
+    _engine.initPipes();
 
     _ambientParticles.clear();
     _ambientParticles.addAll(
@@ -396,57 +571,8 @@ class _HomePageState extends State<HomePage>
     );
   }
 
-  void _randomizePipe(PipePair pipe, double skyH, {bool isFirstPipe = false}) {
-    // Dynamic progressive gap: starts super wide (270px) and smoothly scales with score
-    // Constrained so that it never exceeds available sky space on ultra-compact landscape displays
-    final double maxPossibleGap = (skyH - 65.0).clamp(85.0, 280.0);
-    final double rawGap = isFirstPipe
-        ? (skyH * 0.44).clamp(190.0, 275.0)
-        : _getDynamicGap(skyH);
-    final double gap = rawGap.clamp(85.0, maxPossibleGap);
-
-    final double minPipe = (skyH * 0.08).clamp(25.0, 45.0);
-    final double maxTop = max(minPipe, skyH - gap - minPipe);
-
-    double top;
-    if (isFirstPipe) {
-      // First pipe gap is centered directly on the bird's initial cruising height (skyH * 0.40)
-      final double targetTop = (skyH * 0.40) - (gap / 2);
-      top = targetTop.clamp(minPipe, maxTop);
-    } else {
-      final double available = max(0.0, maxTop - minPipe);
-      top = minPipe + (available > 0 ? _random.nextDouble() * available : 0.0);
-    }
-
-    pipe.topHeight = top;
-    pipe.gapHeight = gap;
-    pipe.passed = false;
-
-    // 70% chance to spawn a Sky Gem
-    if (_random.nextDouble() < 0.70) {
-      _gems.add(
-        FloatingGem(
-          x: pipe.x + (_pipeWidth / 2),
-          baseY: top + (gap / 2),
-          value: 2,
-        ),
-      );
-    }
-
-    // 20% chance to spawn a special Power-Up Item in the open sky between obstacles
-    // Spawns safely midway between pipe pairs at cruising flight height with NO obstacles nearby
-    if (_random.nextDouble() < 0.20) {
-      const types = PowerUpType.values;
-      final type = types[_random.nextInt(types.length)];
-      _powerUpItems.add(
-        PowerUpItem(
-          x: pipe.x + (_pipeSpacing * 0.50),
-          baseY: (skyH * 0.40).clamp(minPipe + 40.0, skyH - minPipe - 40.0),
-          type: type,
-        ),
-      );
-    }
-  }
+  static const double _fixedStep = 1.0 / 120.0;
+  double _physicsAccumulator = 0.0;
 
   void _onTick(Duration elapsed) {
     if (_lastElapsed == Duration.zero) {
@@ -454,24 +580,30 @@ class _HomePageState extends State<HomePage>
       return;
     }
 
-    final double dt =
-        ((elapsed - _lastElapsed).inMicroseconds / 1000000.0).clamp(0.001, 0.033);
+    final double frameDt =
+        ((elapsed - _lastElapsed).inMicroseconds / 1000000.0).clamp(0.0, 0.05);
     _lastElapsed = elapsed;
 
     if (!mounted || _status == GameStatus.paused || _isModalOpen) return;
 
-    setState(() {
-      _updateGame(dt);
-    });
+    _physicsAccumulator += frameDt;
+    while (_physicsAccumulator >= _fixedStep) {
+      _simulate(_fixedStep);
+      _physicsAccumulator -= _fixedStep;
+    }
+
+    _renderNotifier.value++;
+    if (_status != GameStatus.playing ||
+        _worldIntroTimer > 0 ||
+        _toastTimer > 0 ||
+        _scoreScale > 1.0 ||
+        _gemCounterScale > 1.0) {
+      setState(() {});
+    }
   }
 
-  void _updateGame(double dt) {
-    _worldTime += dt;
-    _wingCycle = (_wingCycle + dt * 4.0) % 1.0;
-
-    if (_worldIntroTimer > 0) {
-      _worldIntroTimer -= dt;
-    }
+  void _simulate(double dt) {
+    _engine.step(dt);
 
     if (_toastTimer > 0) {
       _toastTimer -= dt;
@@ -480,15 +612,7 @@ class _HomePageState extends State<HomePage>
       }
     }
 
-    if (_screenShakeIntensity > 0) {
-      _screenShakeIntensity = (_screenShakeIntensity - dt * 25.0).clamp(0.0, 20.0);
-    }
-
-    if (_shieldInvulnerableTime > 0) {
-      _shieldInvulnerableTime -= dt;
-    }
-
-    // Prune particles
+    // Prune visual particles & floating texts
     _flapRings.removeWhere((ring) => !ring.update(dt));
     _particles.removeWhere((p) => !p.update(dt));
     _floatingTexts.removeWhere((t) => !t.update(dt));
@@ -497,14 +621,8 @@ class _HomePageState extends State<HomePage>
       ap.update(dt, _arenaWidth, _skyHeight);
     }
 
-    _activePowerUps.removeWhere((p) => !p.update(dt));
-
-    final effectivePipeSpeed = _currentPipeSpeed;
-    final effectiveGravity = _isSlowMo ? _currentGravity * 0.65 : _currentGravity;
-    final effectiveMaxFall = _isSlowMo ? _currentMaxFallSpeed * 0.70 : _currentMaxFallSpeed;
-
     if (_status != GameStatus.gameOver) {
-      _groundScroll = (_groundScroll + effectivePipeSpeed * dt) % 24.0;
+      _groundScroll = (_groundScroll + _currentPipeSpeed * dt) % 24.0;
       _cloudScroll = (_cloudScroll + 20.0 * dt) % 360.0;
       _mountainScroll = (_mountainScroll + 35.0 * dt) % 720.0;
     }
@@ -512,387 +630,8 @@ class _HomePageState extends State<HomePage>
     if (_scoreScale > 1.0) {
       _scoreScale = (_scoreScale - dt * 2.0).clamp(1.0, 1.4);
     }
-    if (_flapPulse > 1.0) {
-      _flapPulse = (_flapPulse - dt * 2.5).clamp(1.0, 1.25);
-    }
     if (_gemCounterScale > 1.0) {
       _gemCounterScale = (_gemCounterScale - dt * 2.5).clamp(1.0, 1.5);
-    }
-
-    switch (_status) {
-      case GameStatus.ready:
-        _readyHoverTime += dt;
-        _birdY = (_skyHeight * 0.40) + sin(_readyHoverTime * 5.0) * 8.0;
-        _rotation = sin(_readyHoverTime * 5.0) * 0.08;
-        _velocity = 0.0;
-        _flapPulse = 1.0 + (sin(_readyHoverTime * 10.0).abs() * 0.05);
-        break;
-
-      case GameStatus.playing:
-        _velocity += effectiveGravity * dt;
-        if (_velocity > effectiveMaxFall) {
-          _velocity = effectiveMaxFall;
-        }
-        _birdY += _velocity * dt;
-
-        // Ceiling clamping: Keep flyer safely within the sky, NEVER trigger game over on ceiling
-        if (_birdY < _birdCollisionRadius) {
-          _birdY = _birdCollisionRadius;
-          if (_velocity < 0) _velocity = 0.0;
-        }
-
-        if (_velocity < -50.0) {
-          _rotation = -0.38;
-        } else {
-          _rotation = (_rotation + 2.8 * dt).clamp(-0.38, 1.20);
-        }
-
-        // Pylons
-        for (final pipe in _pipes) {
-          pipe.x -= effectivePipeSpeed * dt;
-
-          if (!pipe.passed && (_birdX > pipe.x + (_pipeWidth / 2))) {
-            pipe.passed = true;
-            final pts = _is2xMultiplier ? 2 : 1;
-            _score += pts;
-            _streak++;
-            _scoreScale = 1.35;
-
-            if (_soundEnabled) {
-              AudioManager.instance.playScore();
-              SystemSound.play(SystemSoundType.click);
-            }
-            _triggerHaptic(HapticFeedbackType.light);
-            _burstSparkles(_birdX + 20, _birdY, _currentSkinConfig.particleColor);
-
-            _checkComboMilestones();
-            _updateMissionProgress(scoreAdd: pts, streakVal: _streak);
-
-            if (_score > _bestScore) {
-              _bestScore = _score;
-              _isNewHighScore = true;
-              score_storage.saveBestScore(_bestScore);
-            }
-          }
-
-          if (pipe.x < -_pipeWidth - 20.0) {
-            final double rightmostX = _pipes.map((p) => p.x).reduce(max);
-            _pipeSpacing = _getDynamicSpacing(_arenaWidth);
-            pipe.x = rightmostX + _pipeSpacing;
-            _randomizePipe(pipe, _skyHeight);
-          }
-        }
-
-        // Gems
-        for (final gem in _gems) {
-          gem.x -= effectivePipeSpeed * dt;
-
-          if (_isMagnet && !gem.collected) {
-            final dx = _birdX - gem.x;
-            final dy = _birdY - gem.y;
-            final dist = sqrt(dx * dx + dy * dy);
-            if (dist < 180.0) {
-              gem.x += (dx / dist) * 240.0 * dt;
-              gem.y += (dy / dist) * 240.0 * dt;
-            }
-          }
-
-          gem.update(dt);
-
-          if (!gem.collected) {
-            final double dx = (gem.x - _birdX).abs();
-            final double dy = (gem.y - _birdY).abs();
-            if (dx < 30.0 && dy < 30.0) {
-              gem.collected = true;
-              _gemPickupsThisGame += 1;
-              final gemVal = _is2xMultiplier ? gem.value * 2 : gem.value;
-              _score += gemVal;
-              _gemsThisGame += gemVal;
-              _totalGems += gemVal;
-              _scoreScale = 1.38;
-              _gemCounterScale = 1.45;
-
-              if (_soundEnabled) {
-                AudioManager.instance.playGem();
-                SystemSound.play(SystemSoundType.click);
-              }
-              _triggerHaptic(HapticFeedbackType.medium);
-              _burstSparkles(gem.x, gem.y, const Color(0xFFFFD700));
-
-              final popupText = _is2xMultiplier ? '+$gemVal GEMS (2X)!' : '+$gemVal GEMS!';
-              _floatingTexts.add(
-                FloatingPopupText(
-                  x: gem.x,
-                  y: gem.y - 14,
-                  text: popupText,
-                  color: const Color(0xFFFFD54F),
-                ),
-              );
-
-              score_storage.saveTotalGems(_totalGems);
-              _updateMissionProgress(gemsAdd: gemVal);
-
-              if (_score > _bestScore) {
-                _bestScore = _score;
-                _isNewHighScore = true;
-                score_storage.saveBestScore(_bestScore);
-              }
-            }
-          }
-        }
-        _gems.removeWhere((g) => g.x < -40.0 || (g.collected && g.hoverTime > 0.35));
-
-        // Power-Ups
-        for (final pup in _powerUpItems) {
-          pup.x -= effectivePipeSpeed * dt;
-
-          // Gentle natural attraction so player doesn't have to swerve dangerously near obstacles
-          if (!pup.collected) {
-            final double ddx = _birdX - pup.x;
-            final double ddy = _birdY - pup.y;
-            final double dist = sqrt(ddx * ddx + ddy * ddy);
-            if (dist < 95.0) {
-              pup.x += (ddx / dist) * 160.0 * dt;
-              pup.y += (ddy / dist) * 160.0 * dt;
-            }
-          }
-
-          pup.update(dt);
-
-          if (!pup.collected) {
-            final double dx = (pup.x - _birdX).abs();
-            final double dy = (pup.y - _birdY).abs();
-            if (dx < 38.0 && dy < 38.0) {
-              pup.collected = true;
-              _activatePowerUp(pup.type);
-            }
-          }
-        }
-        _powerUpItems.removeWhere((p) => p.x < -40.0 || p.collected);
-
-        _checkCollisions();
-        break;
-
-      case GameStatus.gameOver:
-        final double groundLimit = _skyHeight - _birdCollisionRadius;
-        if (_birdY < groundLimit) {
-          _velocity += _currentGravity * 1.5 * dt;
-          _birdY = (_birdY + _velocity * dt).clamp(0.0, groundLimit);
-          _rotation = 1.3;
-        }
-        break;
-
-      case GameStatus.paused:
-        break;
-    }
-  }
-
-  void _activatePowerUp(PowerUpType type) {
-    final data = PowerUpData.of(type);
-    if (_soundEnabled) {
-      AudioManager.instance.playPowerUp();
-    }
-    _triggerHaptic(HapticFeedbackType.light);
-    // Instant safety shield: guarantees collecting a power-up never leads to an immediate unfair collision
-    _shieldInvulnerableTime = max(_shieldInvulnerableTime, 1.2);
-
-    _activePowerUps.removeWhere((p) => p.type == type);
-    _activePowerUps.add(
-      ActivePowerUp(
-        type: type,
-        remainingSeconds: data.durationSeconds,
-        totalSeconds: data.durationSeconds,
-      ),
-    );
-
-    _floatingTexts.add(
-      FloatingPopupText(
-        x: _birdX + 20,
-        y: _birdY - 28,
-        text: data.label,
-        color: data.color,
-      ),
-    );
-
-    _burstSparkles(_birdX, _birdY, data.color);
-    _updateMissionProgress(powerUpAdd: 1);
-  }
-
-  void _checkComboMilestones() {
-    if (_streak == 3) {
-      if (_soundEnabled) AudioManager.instance.playCombo();
-      _floatingTexts.add(FloatingPopupText(
-        x: _birdX + 30,
-        y: _birdY - 26,
-        text: 'x3 STREAK!',
-        color: const Color(0xFF00E5FF),
-      ));
-    } else if (_streak == 5) {
-      if (_soundEnabled) AudioManager.instance.playCombo();
-      _floatingTexts.add(FloatingPopupText(
-        x: _birdX + 30,
-        y: _birdY - 26,
-        text: 'PERFECT!',
-        color: const Color(0xFFFF9100),
-      ));
-    } else if (_streak >= 10 && _streak % 5 == 0) {
-      if (_soundEnabled) AudioManager.instance.playCombo();
-      _floatingTexts.add(FloatingPopupText(
-        x: _birdX + 30,
-        y: _birdY - 26,
-        text: 'UNSTOPPABLE!',
-        color: const Color(0xFFFFD700),
-      ));
-    }
-  }
-
-  void _checkCollisions() {
-    if (_shieldInvulnerableTime > 0) return;
-
-    // Ceiling safety: Keep flyer bounded safely within the sky, never lethal
-    if (_birdY < _birdCollisionRadius) {
-      _birdY = _birdCollisionRadius;
-      if (_velocity < 0) _velocity = 0.0;
-    }
-
-    // Ground collision test (precise circular contact)
-    final double groundLimit = _skyHeight - _birdCollisionRadius;
-    if (_birdY >= groundLimit) {
-      _birdY = groundLimit;
-      _handleCollisionImpact();
-      return;
-    }
-
-    if (_isGhost) return;
-
-    // Precision Circle-to-AABB pipe collision:
-    // Completely eliminates the 21px "phantom air death" / invisible corner killzone!
-    for (final pipe in _pipes) {
-      // Early broad-phase rejection: skip math if pipe is far away
-      if (pipe.x > _birdX + _birdCollisionRadius + 12.0 ||
-          pipe.x + _pipeWidth < _birdX - _birdCollisionRadius - 12.0) {
-        continue;
-      }
-
-      // Top pipe: from y = 0 to y = topHeight
-      // Inset by 5.0px horizontally and 4.0px vertically so decorative bevels/glows NEVER cause unfair hits
-      final bool topHit = _checkCircleRectCollision(
-        cx: _birdX,
-        cy: _birdY,
-        radius: _birdCollisionRadius,
-        rx: pipe.x + 5.0,
-        ry: 0.0,
-        rw: _pipeWidth - 10.0,
-        rh: max(0.0, pipe.topHeight - 4.0),
-      );
-
-      // Bottom pipe: from y = topHeight + gapHeight down to ground
-      final double bottomPipeY = pipe.topHeight + pipe.gapHeight;
-      final double bottomPipeH = max(45.0, _skyHeight - bottomPipeY);
-      final bool bottomHit = _checkCircleRectCollision(
-        cx: _birdX,
-        cy: _birdY,
-        radius: _birdCollisionRadius,
-        rx: pipe.x + 5.0,
-        ry: bottomPipeY + 4.0,
-        rw: _pipeWidth - 10.0,
-        rh: bottomPipeH,
-      );
-
-      if (topHit || bottomHit) {
-        _handleCollisionImpact();
-        return;
-      }
-    }
-  }
-
-  /// Calculates exact Euclidean distance between circle center and the closest point
-  /// on an Axis-Aligned Bounding Box (AABB). Returns true if distance < circle radius.
-  bool _checkCircleRectCollision({
-    required double cx,
-    required double cy,
-    required double radius,
-    required double rx,
-    required double ry,
-    required double rw,
-    required double rh,
-  }) {
-    final double closestX = cx.clamp(rx, rx + rw);
-    final double closestY = cy.clamp(ry, ry + rh);
-    final double dx = cx - closestX;
-    final double dy = cy - closestY;
-    return (dx * dx + dy * dy) < (radius * radius);
-  }
-
-  void _handleCollisionImpact() {
-    if (_hasShield) {
-      _activePowerUps.removeWhere((p) => p.type == PowerUpType.shield);
-      _shieldInvulnerableTime = 1.4; // 1.4s safety window to clear the remainder of the obstacle
-      _screenShakeIntensity = 4.0;
-      if (_soundEnabled) AudioManager.instance.playShield();
-      _triggerHaptic(HapticFeedbackType.medium);
-      _burstSparkles(_birdX, _birdY, const Color(0xFF00E5FF));
-
-      _floatingTexts.add(
-        FloatingPopupText(
-          x: _birdX,
-          y: _birdY - 20,
-          text: 'SHIELD DEFLECTED!',
-          color: const Color(0xFF00E5FF),
-        ),
-      );
-
-      _velocity = -110.0; // Gentle cushion bounce instead of violent upward launch
-      return;
-    }
-
-    _triggerGameOver();
-  }
-
-  void _triggerGameOver() {
-    if (_status == GameStatus.gameOver) return;
-
-    _gameOverTime = DateTime.now();
-    _streak = 0;
-    _screenShakeIntensity = 12.0;
-
-    _gameOverSfxTimer?.cancel();
-    _callSignTimer?.cancel();
-    AudioManager.instance.stopBgm();
-    if (_soundEnabled) {
-      AudioManager.instance.playHit();
-      _gameOverSfxTimer = Timer(const Duration(milliseconds: 220), () {
-        if (mounted && _status == GameStatus.gameOver && _soundEnabled) {
-          AudioManager.instance.playGameOver();
-        }
-      });
-      SystemSound.play(SystemSoundType.alert);
-    }
-
-    _triggerHaptic(HapticFeedbackType.heavy);
-    _burstSparkles(_birdX, _birdY, const Color(0xFFFF5252));
-
-    final newStats = _playerStats.copyWith(
-      gamesPlayed: _playerStats.gamesPlayed + 1,
-      totalFlaps: _playerStats.totalFlaps + _flapsThisGame,
-      totalScore: _playerStats.totalScore + _score,
-      bestScore: max(_playerStats.bestScore, _bestScore),
-      totalGemsCollected: _playerStats.totalGemsCollected + _gemsThisGame,
-    );
-    _playerStats = newStats;
-    score_storage.savePlayerStats(newStats);
-    score_storage.saveTotalGems(_totalGems);
-
-    setState(() {
-      _status = GameStatus.gameOver;
-      _velocity = 80.0;
-      _recordSubmittedThisRound = false;
-    });
-
-    if (_score > 0 && _isHighScoreQualified(_score)) {
-      // Automatically record high score with the player's saved pilot call-sign
-      // without interrupting the player with popups on game over
-      _submitScoreToLeaderboard(_pilotName);
     }
   }
 
@@ -918,23 +657,14 @@ class _HomePageState extends State<HomePage>
     final entry = LeaderboardEntry(
       name: name,
       score: _score,
-      date: 'Today',
+      title: 'Today',
+      timestampMs: DateTime.now().millisecondsSinceEpoch,
       medal: medal,
       skin: _activeSkinId,
     );
 
-    final updated = List<LeaderboardEntry>.from(_leaderboard)..add(entry);
-    updated.sort((a, b) => b.score.compareTo(a.score));
-    final trimmed = updated.take(10).toList();
-
-    setState(() {
-      _pilotName = name;
-      _leaderboard = trimmed;
-      _recordSubmittedThisRound = true;
-    });
-
-    score_storage.saveLeaderboard(trimmed);
-    score_storage.saveLastPlayerName(name);
+    _recordSubmittedThisRound = true;
+    _gameState.submitLeaderboardScore(entry);
 
     if (_soundEnabled) {
       AudioManager.instance.playCombo();
@@ -952,45 +682,7 @@ class _HomePageState extends State<HomePage>
   }
 
   void _jump() {
-    _flapsThisGame++;
-    setState(() {
-      // In slow motion, scale jump velocity proportionally with gravity so the bird stays completely in control
-      _velocity = _isSlowMo ? _currentJumpVelocity * 0.72 : _currentJumpVelocity;
-      _rotation = -0.38;
-      _flapPulse = 1.14;
-    });
-
-    _flapRings.add(
-      FlapRing(
-        x: _birdX,
-        y: _birdY,
-        color: _currentSkinConfig.particleColor,
-      ),
-    );
-
-    final skin = _currentSkinConfig;
-    for (int i = 0; i < 5; i++) {
-      final angle = pi * 0.5 + (_random.nextDouble() - 0.5) * 1.2;
-      final speed = 60.0 + _random.nextDouble() * 120.0;
-      _particles.add(
-        Particle(
-          x: _birdX - 12,
-          y: _birdY + 6,
-          vx: cos(angle) * speed,
-          vy: sin(angle) * speed,
-          size: 2.5 + _random.nextDouble() * 2.5,
-          color: skin.particleColor,
-          trailType: skin.trailType,
-        ),
-      );
-    }
-
-    if (_soundEnabled) {
-      AudioManager.instance.playFlap();
-      SystemSound.play(SystemSoundType.click);
-    }
-    _triggerHaptic(HapticFeedbackType.selection);
-    _updateMissionProgress(flapsAdd: 1);
+    _engine.jump();
   }
 
   void _burstSparkles(double x, double y, Color color) {
@@ -1017,67 +709,32 @@ class _HomePageState extends State<HomePage>
     int powerUpAdd = 0,
     int streakVal = 0,
   }) {
-    for (final q in _dailyChallenges) {
-      if (q.isCompleted) continue;
-      if (q.id.contains('score')) q.currentProgress += scoreAdd;
-      if (q.id.contains('gems')) q.currentProgress += gemsAdd;
-      if (q.id.contains('flaps')) q.currentProgress += flapsAdd;
-      if (q.id.contains('powerup')) q.currentProgress += powerUpAdd;
-      if (q.id.contains('combo') && streakVal >= q.target) {
-        q.currentProgress = q.target;
-      }
-    }
-
-    for (final w in _weeklyChallenges) {
-      if (w.isCompleted) continue;
-      if (w.id.contains('points')) w.currentProgress += scoreAdd;
-      if (w.id.contains('gems')) w.currentProgress += gemsAdd;
-      if (w.id.contains('flaps')) w.currentProgress += flapsAdd;
-    }
-
-    for (final a in _achievements) {
-      if (a.isUnlocked) continue;
-
-      if (a.id == 'first_flight' && flapsAdd > 0) a.currentProgress = 1;
-      if (a.id == 'sky_explorer' && _score >= 20) a.currentProgress = 20;
-      if (a.id == 'cloud_veteran' && _score >= 50) a.currentProgress = 50;
-      if (a.id.contains('gem_collector')) a.currentProgress += gemsAdd;
-      if (a.id == 'powerup_junkie') a.currentProgress += powerUpAdd;
-      if (a.id == 'combo_streak_5' && streakVal >= 5) a.currentProgress = 5;
-      if (a.id == 'combo_streak_10' && streakVal >= 10) a.currentProgress = 10;
-      if (a.id == 'combo_streak_15' && streakVal >= 15) a.currentProgress = 15;
-
-      if (a.progressRatio >= 1.0 && !a.isUnlocked) {
-        a.isUnlocked = true;
-        _showAchievementToast(a);
-      }
-    }
+    _gameState.updateMissionProgress(
+      scoreAdd: scoreAdd,
+      gemsAdd: gemsAdd,
+      flapsAdd: flapsAdd,
+      powerUpAdd: powerUpAdd,
+      streakVal: streakVal,
+      currentScore: _score,
+      onAchievementUnlocked: (a) => _showAchievementToast(a),
+    );
   }
 
   void _showAchievementToast(Achievement achievement) {
     if (_soundEnabled) AudioManager.instance.playUnlock();
     _triggerHaptic(HapticFeedbackType.heavy);
     setState(() {
-      _unlockedToastMessage = '🏆 UNLOCKED: ${achievement.title} (+${achievement.rewardGems} Gems)';
+      _unlockedToastMessage =
+          '🏆 UNLOCKED: ${achievement.title} (+${achievement.rewardGems} Gems)';
       _toastTimer = 3.5;
     });
   }
 
   void _startGameplay() {
-    setState(() {
-      _status = GameStatus.playing;
-      _shieldInvulnerableTime = 1.5; // 1.5s initial spawn grace period
-      // Shift pipes forward to guarantee a wide, calm, safe takeoff runway for new players
-      final double firstPipeX = max(_arenaWidth * 1.15, _arenaWidth + 80.0);
-      for (int i = 0; i < _pipes.length; i++) {
-        _pipes[i].x = firstPipeX + (i * _pipeSpacing);
-        _pipes[i].passed = false;
-      }
-    });
+    _engine.start();
     if (_soundEnabled) {
       AudioManager.instance.playBgm();
     }
-    _jump();
   }
 
   void _showInitialNamePrompt() {
@@ -1090,22 +747,13 @@ class _HomePageState extends State<HomePage>
         confirmButtonText: 'START FLYING',
         onSubmit: (name) async {
           final trimmed = name.trim().isEmpty ? 'PILOT' : name.trim();
-          setState(() {
-            _pilotName = trimmed;
-            _hasConfiguredName = true;
-          });
-          await score_storage.saveLastPlayerName(trimmed);
-          await score_storage.saveIsNameConfigured(true);
+          await _gameState.setPilotName(trimmed);
           if (mounted && _status == GameStatus.ready) {
             _startGameplay();
           }
         },
         onSkip: () async {
-          setState(() {
-            _hasConfiguredName = true;
-          });
-          await score_storage.saveLastPlayerName('PILOT');
-          await score_storage.saveIsNameConfigured(true);
+          await _gameState.setPilotName('PILOT');
           if (mounted && _status == GameStatus.ready) {
             _startGameplay();
           }
@@ -1115,6 +763,7 @@ class _HomePageState extends State<HomePage>
   }
 
   void _handleUserInput() {
+    AudioManager.instance.notifyUserTap();
     switch (_status) {
       case GameStatus.ready:
         if (!_hasConfiguredName) {
@@ -1145,29 +794,14 @@ class _HomePageState extends State<HomePage>
   void _restartGame() {
     _gameOverSfxTimer?.cancel();
     _callSignTimer?.cancel();
+    _physicsAccumulator = 0.0;
     AudioManager.instance.stopBgm();
     AudioManager.instance.playClick();
     setState(() {
-      _status = GameStatus.ready;
-      _score = 0;
-      _streak = 0;
-      _flapsThisGame = 0;
-      _gemsThisGame = 0;
-      _gemPickupsThisGame = 0;
+      _engine.restart();
       _gemCounterScale = 1.0;
-      _isNewHighScore = false;
-      _velocity = 0.0;
-      _rotation = 0.0;
-      _readyHoverTime = 0.0;
-      _gameOverTime = null;
-      _flapPulse = 1.0;
-      _birdY = _skyHeight * 0.40;
-      _worldIntroTimer = 0.0;
       _flapRings.clear();
       _particles.clear();
-      _gems.clear();
-      _powerUpItems.clear();
-      _activePowerUps.clear();
       _floatingTexts.clear();
       _initPipes(_skyHeight, _arenaWidth);
     });
@@ -1176,15 +810,17 @@ class _HomePageState extends State<HomePage>
   void _togglePause() {
     if (_status == GameStatus.playing) {
       setState(() {
-        _status = GameStatus.paused;
+        _engine.pause();
       });
+      _physicsAccumulator = 0.0;
       AudioManager.instance.pauseBgm();
       AudioManager.instance.playClick();
       _triggerHaptic(HapticFeedbackType.light);
     } else if (_status == GameStatus.paused) {
       setState(() {
-        _status = GameStatus.playing;
+        _engine.resume();
         _lastElapsed = Duration.zero;
+        _physicsAccumulator = 0.0;
       });
       if (_soundEnabled) {
         AudioManager.instance.resumeBgm();
@@ -1199,12 +835,13 @@ class _HomePageState extends State<HomePage>
     final wasPlaying = _status == GameStatus.playing;
     if (wasPlaying) {
       setState(() {
-        _status = GameStatus.paused;
+        _engine.pause();
       });
       AudioManager.instance.pauseBgm();
     }
     _isModalOpen = true;
     _lastElapsed = Duration.zero;
+    _physicsAccumulator = 0.0;
 
     await showDialog(
       context: context,
@@ -1217,26 +854,19 @@ class _HomePageState extends State<HomePage>
   }
 
   // Dialog openers
-  void _openWorldsDialog() {
+  Future<void> _openWorldsDialog() async {
     AudioManager.instance.playClick();
     _triggerHaptic(HapticFeedbackType.selection);
-    _showModalSafe(
+    final previousWorld = _activeWorldId;
+    await _showModalSafe(
       (ctx) => WorldSelectDialog(
-        unlockedWorlds: _unlockedWorlds,
-        activeWorldId: _activeWorldId,
-        totalGems: _totalGems,
-        bestScore: _bestScore,
-        onWorldChanged: (newWorldId, newGems, newUnlocked) {
-          setState(() {
-            _activeWorldId = newWorldId;
-            _totalGems = newGems;
-            _unlockedWorlds = newUnlocked;
-            _worldIntroTimer = 2.5;
-            _initPipes(_skyHeight, _arenaWidth);
-          });
-        },
+        gameState: _gameState,
       ),
     );
+    if (_activeWorldId != previousWorld) {
+      _worldIntroTimer = 2.5;
+      _initPipes(_skyHeight, _arenaWidth);
+    }
   }
 
   void _openAviaryDialog() {
@@ -1244,16 +874,7 @@ class _HomePageState extends State<HomePage>
     _triggerHaptic(HapticFeedbackType.selection);
     _showModalSafe(
       (ctx) => SkinShopDialog(
-        unlockedSkins: _unlockedSkins,
-        activeSkinId: _activeSkinId,
-        totalGems: _totalGems,
-        onSkinChanged: (newSkinId, newGems, newUnlocked) {
-          setState(() {
-            _activeSkinId = newSkinId;
-            _totalGems = newGems;
-            _unlockedSkins = newUnlocked;
-          });
-        },
+        gameState: _gameState,
       ),
     );
   }
@@ -1263,18 +884,7 @@ class _HomePageState extends State<HomePage>
     _triggerHaptic(HapticFeedbackType.selection);
     _showModalSafe(
       (ctx) => QuestsDialog(
-        dailyChallenges: _dailyChallenges,
-        weeklyChallenges: _weeklyChallenges,
-        achievements: _achievements,
-        totalGems: _totalGems,
-        onGemsUpdated: (newGems, daily, weekly, achievements) {
-          setState(() {
-            _totalGems = newGems;
-            _dailyChallenges = daily;
-            _weeklyChallenges = weekly;
-            _achievements = achievements;
-          });
-        },
+        gameState: _gameState,
       ),
     );
   }
@@ -1284,28 +894,20 @@ class _HomePageState extends State<HomePage>
     _triggerHaptic(HapticFeedbackType.selection);
     _showModalSafe(
       (context) => LeaderboardDialog(
-        leaderboard: _leaderboard,
-        stats: _playerStats,
-        totalGems: _totalGems,
+        gameState: _gameState,
       ),
     );
   }
 
-  void _openSettingsDialog() {
+  Future<void> _openSettingsDialog() async {
     AudioManager.instance.playClick();
     _triggerHaptic(HapticFeedbackType.selection);
-    _showModalSafe(
+    await _showModalSafe(
       (ctx) => SettingsDialog(
-        settings: _settings,
-        pilotName: _pilotName,
-        onSettingsSaved: (newSettings, newName) {
-          setState(() {
-            _settings = newSettings;
-            _pilotName = newName;
-          });
-        },
+        gameState: _gameState,
       ),
     );
+    GameFeedback.hapticsEnabled = _settings.isHapticsEnabled;
   }
 
   @override
@@ -1370,18 +972,22 @@ class _HomePageState extends State<HomePage>
                 ? min(availableHeight - 32.0, max(580.0, arenaW * 1.78))
                 : availableHeight;
 
+            final double scale = arenaH / 700.0;
             final double groundH =
-                (arenaH * 0.16).clamp(70.0, 130.0) + (isLargeScreen ? 0.0 : bottomPadding);
+                (arenaH * 0.16).clamp(70.0 * scale, 130.0 * scale) +
+                    (isLargeScreen ? 0.0 : bottomPadding);
             final double skyH = arenaH - groundH;
 
-            if (_arenaWidth != arenaW || _skyHeight != skyH) {
+            if (_arenaWidth != arenaW ||
+                _skyHeight != skyH ||
+                _arenaHeight != arenaH) {
               _arenaWidth = arenaW;
               _skyHeight = skyH;
-              _birdX = arenaW * 0.28;
+              _arenaHeight = arenaH;
+              _engine.setDimensions(arenaW: arenaW, arenaH: arenaH, skyH: skyH);
 
               if (_status == GameStatus.ready || _pipes.isEmpty) {
                 _initPipes(skyH, arenaW);
-                _birdY = skyH * 0.40;
               }
             } else if (_pipes.isEmpty) {
               _initPipes(skyH, arenaW);
@@ -1405,7 +1011,8 @@ class _HomePageState extends State<HomePage>
                     clipBehavior: Clip.hardEdge,
                     decoration: BoxDecoration(
                       color: Colors.black,
-                      borderRadius: BorderRadius.circular(isLargeScreen ? 20.0 : 0.0),
+                      borderRadius:
+                          BorderRadius.circular(isLargeScreen ? 20.0 : 0.0),
                       border: isLargeScreen
                           ? Border.all(
                               color: Colors.white.withValues(alpha: 0.12),
@@ -1421,7 +1028,8 @@ class _HomePageState extends State<HomePage>
                                 offset: const Offset(0, 14),
                               ),
                               BoxShadow(
-                                color: worldData.pipePrimary.withValues(alpha: 0.2),
+                                color: worldData.pipePrimary
+                                    .withValues(alpha: 0.2),
                                 blurRadius: 20,
                                 spreadRadius: 1,
                               ),
@@ -1444,65 +1052,29 @@ class _HomePageState extends State<HomePage>
                             ),
                           ),
 
-                          // 2. Obstacle Aero Pylons
-                          for (final pipe in _pipes) ...[
-                            Positioned(
-                              left: pipe.x - 5.0,
-                              top: 0,
-                              child: MyBarriers(
-                                width: _pipeWidth,
-                                height: pipe.topHeight,
-                                isBottom: false,
-                                primaryColor: worldData.pipePrimary,
-                                secondaryColor: worldData.pipeSecondary,
-                                borderColor: worldData.pipeBorder,
-                                biome: worldData.biome,
-                              ),
-                            ),
-                            Positioned(
-                              left: pipe.x - 5.0,
-                              top: pipe.topHeight + pipe.gapHeight,
-                              child: MyBarriers(
-                                width: _pipeWidth,
-                                height: max(40.0, skyH - (pipe.topHeight + pipe.gapHeight)),
-                                isBottom: true,
-                                primaryColor: worldData.pipePrimary,
-                                secondaryColor: worldData.pipeSecondary,
-                                borderColor: worldData.pipeBorder,
-                                biome: worldData.biome,
-                              ),
-                            ),
-                          ],
-
-                          // 3. Particles, Gems, Power-Ups, and Ambient Sparkles
+                          // 2. High-performance unified GameScenePainter (Pipes, Collectibles, Particles, and Flyer)
                           Positioned.fill(
                             child: RepaintBoundary(
                               child: CustomPaint(
-                                painter: ParticlePainter(
-                                  rings: _flapRings,
+                                painter: GameScenePainter(
+                                  repaint: _renderNotifier,
+                                  engine: _engine,
+                                  worldData: worldData,
+                                  skinConfig: skinConfig,
+                                  scale: _scale,
+                                  skyH: skyH,
+                                  pipeWidth: _pipeWidth,
+                                  birdImage: _birdSpriteImage,
+                                  skinImages: _skinSpriteImages,
+                                  flapRings: _flapRings,
                                   particles: _particles,
                                   gems: _gems,
                                   powerUps: _powerUpItems,
                                   ambientParticles: _ambientParticles,
                                   floatingTexts: _floatingTexts,
+                                  paintCache: _paintCache,
                                 ),
                               ),
-                            ),
-                          ),
-
-                          // 4. Legendary Flyer
-                          Positioned(
-                            left: _birdX - (_birdVisualSize / 2),
-                            top: _birdY - (_birdVisualSize / 2),
-                            child: MyBird(
-                              rotation: _rotation,
-                              width: _birdVisualSize,
-                              height: _birdVisualSize,
-                              skinConfig: skinConfig,
-                              flapPulse: _flapPulse,
-                              hasShield: _hasShield,
-                              isGhost: _isGhost,
-                              wingCycle: _wingCycle,
                             ),
                           ),
 
@@ -1517,7 +1089,8 @@ class _HomePageState extends State<HomePage>
                                 arenaW,
                                 groundH,
                                 worldData,
-                                bottomPadding: isLargeScreen ? 0.0 : bottomPadding,
+                                bottomPadding:
+                                    isLargeScreen ? 0.0 : bottomPadding,
                               ),
                             ),
                           ),
@@ -1526,7 +1099,9 @@ class _HomePageState extends State<HomePage>
                           if (_status == GameStatus.playing ||
                               _status == GameStatus.paused)
                             Positioned(
-                              top: isLargeScreen ? 60 : max(58.0, topPadding + 46.0),
+                              top: isLargeScreen
+                                  ? 60
+                                  : max(58.0, topPadding + 46.0),
                               left: 0,
                               right: 0,
                               child: Center(
@@ -1543,11 +1118,22 @@ class _HomePageState extends State<HomePage>
                                           letterSpacing: 2,
                                           color: Colors.white,
                                           shadows: [
-                                            Shadow(offset: Offset(-2, -2), color: Colors.black),
-                                            Shadow(offset: Offset(2, -2), color: Colors.black),
-                                            Shadow(offset: Offset(2, 2), color: Colors.black),
-                                            Shadow(offset: Offset(-2, 2), color: Colors.black),
-                                            Shadow(offset: Offset(0, 4), blurRadius: 6, color: Colors.black45),
+                                            Shadow(
+                                                offset: Offset(-2, -2),
+                                                color: Colors.black),
+                                            Shadow(
+                                                offset: Offset(2, -2),
+                                                color: Colors.black),
+                                            Shadow(
+                                                offset: Offset(2, 2),
+                                                color: Colors.black),
+                                            Shadow(
+                                                offset: Offset(-2, 2),
+                                                color: Colors.black),
+                                            Shadow(
+                                                offset: Offset(0, 4),
+                                                blurRadius: 6,
+                                                color: Colors.black45),
                                           ],
                                         ),
                                       ),
@@ -1557,12 +1143,16 @@ class _HomePageState extends State<HomePage>
                                       scale: _gemCounterScale,
                                       child: Container(
                                         margin: const EdgeInsets.only(top: 4),
-                                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 10, vertical: 3),
                                         decoration: BoxDecoration(
-                                          color: Colors.black.withValues(alpha: 0.70),
-                                          borderRadius: BorderRadius.circular(14),
+                                          color: Colors.black
+                                              .withValues(alpha: 0.70),
+                                          borderRadius:
+                                              BorderRadius.circular(14),
                                           border: Border.all(
-                                            color: const Color(0xFFFFD700).withValues(alpha: 0.8),
+                                            color: const Color(0xFFFFD700)
+                                                .withValues(alpha: 0.8),
                                             width: 1.2,
                                           ),
                                           boxShadow: const [
@@ -1576,7 +1166,9 @@ class _HomePageState extends State<HomePage>
                                         child: Row(
                                           mainAxisSize: MainAxisSize.min,
                                           children: [
-                                            const Icon(Icons.diamond_rounded, color: Color(0xFFFFD700), size: 14),
+                                            const Icon(Icons.diamond_rounded,
+                                                color: Color(0xFFFFD700),
+                                                size: 14),
                                             const SizedBox(width: 4),
                                             Text(
                                               '+$_gemsThisGame',
@@ -1590,10 +1182,15 @@ class _HomePageState extends State<HomePage>
                                             if (_is2xMultiplier) ...[
                                               const SizedBox(width: 5),
                                               Container(
-                                                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                        horizontal: 4,
+                                                        vertical: 1),
                                                 decoration: BoxDecoration(
-                                                  color: const Color(0xFFFF9100),
-                                                  borderRadius: BorderRadius.circular(4),
+                                                  color:
+                                                      const Color(0xFFFF9100),
+                                                  borderRadius:
+                                                      BorderRadius.circular(4),
                                                 ),
                                                 child: const Text(
                                                   '2X',
@@ -1612,10 +1209,13 @@ class _HomePageState extends State<HomePage>
                                     if (_streak > 1) ...[
                                       const SizedBox(height: 4),
                                       Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 10, vertical: 3),
                                         decoration: BoxDecoration(
-                                          color: Colors.black.withValues(alpha: 0.65),
-                                          borderRadius: BorderRadius.circular(12),
+                                          color: Colors.black
+                                              .withValues(alpha: 0.65),
+                                          borderRadius:
+                                              BorderRadius.circular(12),
                                           border: Border.all(
                                             color: const Color(0xFFFFD54F),
                                             width: 1.2,
@@ -1624,7 +1224,9 @@ class _HomePageState extends State<HomePage>
                                         child: Row(
                                           mainAxisSize: MainAxisSize.min,
                                           children: [
-                                            const Icon(Icons.bolt_rounded, color: Color(0xFFFFD54F), size: 14),
+                                            const Icon(Icons.bolt_rounded,
+                                                color: Color(0xFFFFD54F),
+                                                size: 14),
                                             const SizedBox(width: 4),
                                             Text(
                                               'STREAK: $_streak',
@@ -1646,16 +1248,22 @@ class _HomePageState extends State<HomePage>
                                         children: _activePowerUps.map((p) {
                                           final data = PowerUpData.of(p.type);
                                           return Container(
-                                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 8, vertical: 3),
                                             decoration: BoxDecoration(
                                               color: Colors.black87,
-                                              borderRadius: BorderRadius.circular(12),
-                                              border: Border.all(color: data.color, width: 1.2),
+                                              borderRadius:
+                                                  BorderRadius.circular(12),
+                                              border: Border.all(
+                                                  color: data.color,
+                                                  width: 1.2),
                                             ),
                                             child: Row(
                                               mainAxisSize: MainAxisSize.min,
                                               children: [
-                                                Icon(data.icon, color: data.color, size: 12),
+                                                Icon(data.icon,
+                                                    color: data.color,
+                                                    size: 12),
                                                 const SizedBox(width: 4),
                                                 Text(
                                                   '${p.remainingSeconds.toStringAsFixed(1)}s',
@@ -1679,7 +1287,9 @@ class _HomePageState extends State<HomePage>
                           // 7. World Intro Banner
                           if (_worldIntroTimer > 0)
                             Positioned(
-                              top: isLargeScreen ? 64 : max(60.0, topPadding + 50.0),
+                              top: isLargeScreen
+                                  ? 64
+                                  : max(60.0, topPadding + 50.0),
                               left: 20,
                               right: 20,
                               child: _buildWorldIntroBanner(worldData),
@@ -1688,25 +1298,33 @@ class _HomePageState extends State<HomePage>
                           // 8. In-Flight Achievement Unlock Toast
                           if (_unlockedToastMessage != null)
                             Positioned(
-                              top: isLargeScreen ? 14 : max(12.0, topPadding + 4.0),
+                              top: isLargeScreen
+                                  ? 14
+                                  : max(12.0, topPadding + 4.0),
                               left: 20,
                               right: 20,
                               child: _buildAchievementToast(),
                             ),
 
                           // 9. State Overlays
-                          if (_status == GameStatus.ready) _buildReadyOverlay(worldData),
-                          if (_status == GameStatus.paused) _buildPausedOverlay(),
-                          if (_status == GameStatus.gameOver) _buildGameOverOverlay(),
+                          if (_status == GameStatus.ready)
+                            _buildReadyOverlay(worldData),
+                          if (_status == GameStatus.paused)
+                            _buildPausedOverlay(),
+                          if (_status == GameStatus.gameOver)
+                            _buildGameOverOverlay(),
 
                           // 10. Top Bar HUD (Interactive during ready and playing)
                           Positioned(
-                            top: isLargeScreen ? 14 : max(12.0, topPadding + 4.0),
+                            top: isLargeScreen
+                                ? 14
+                                : max(12.0, topPadding + 4.0),
                             left: 12,
                             right: 12,
                             child: GestureDetector(
                               behavior: HitTestBehavior.opaque,
-                              onTap: () {}, // Absorb taps so HUD touches NEVER trigger background flaps
+                              onTap:
+                                  () {}, // Absorb taps so HUD touches NEVER trigger background flaps
                               child: _buildTopControlBar(worldData, skinConfig),
                             ),
                           ),
@@ -1724,7 +1342,8 @@ class _HomePageState extends State<HomePage>
   }
 
   // --- TOP HUD BAR ---
-  Widget _buildTopControlBar(WorldBiomeData worldData, BirdSkinConfig skinConfig) {
+  Widget _buildTopControlBar(
+      WorldBiomeData worldData, BirdSkinConfig skinConfig) {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
@@ -1759,10 +1378,12 @@ class _HomePageState extends State<HomePage>
                 onTap: _openAviaryDialog,
                 borderRadius: BorderRadius.circular(20),
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: const Color(0xFFFFD700), width: 1.2),
+                    border:
+                        Border.all(color: const Color(0xFFFFD700), width: 1.2),
                     boxShadow: const [
                       BoxShadow(
                         color: Color(0x33FFD700),
@@ -1773,7 +1394,8 @@ class _HomePageState extends State<HomePage>
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(Icons.diamond_rounded, color: Color(0xFFFFD700), size: 15),
+                      const Icon(Icons.diamond_rounded,
+                          color: Color(0xFFFFD700), size: 15),
                       const SizedBox(width: 4),
                       Text(
                         '$_totalGems GEMS',
@@ -1796,16 +1418,22 @@ class _HomePageState extends State<HomePage>
         Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (_status == GameStatus.playing || _status == GameStatus.paused) ...[
+            if (_status == GameStatus.playing ||
+                _status == GameStatus.paused) ...[
               _buildHudIconButton(
-                icon: _status == GameStatus.paused ? Icons.play_arrow_rounded : Icons.pause_rounded,
-                tooltip: _status == GameStatus.paused ? 'Resume (P)' : 'Pause (P)',
+                icon: _status == GameStatus.paused
+                    ? Icons.play_arrow_rounded
+                    : Icons.pause_rounded,
+                tooltip:
+                    _status == GameStatus.paused ? 'Resume (P)' : 'Pause (P)',
                 color: Colors.white,
                 onTap: _togglePause,
               ),
               const SizedBox(width: 4),
               _buildHudIconButton(
-                icon: _soundEnabled ? Icons.volume_up_rounded : Icons.volume_off_rounded,
+                icon: _soundEnabled
+                    ? Icons.volume_up_rounded
+                    : Icons.volume_off_rounded,
                 tooltip: _soundEnabled ? 'Mute Audio (M)' : 'Unmute Audio (M)',
                 color: _soundEnabled ? Colors.white : Colors.white54,
                 onTap: _toggleSound,
@@ -1813,7 +1441,9 @@ class _HomePageState extends State<HomePage>
               const SizedBox(width: 4),
             ] else ...[
               _buildHudIconButton(
-                icon: _soundEnabled ? Icons.volume_up_rounded : Icons.volume_off_rounded,
+                icon: _soundEnabled
+                    ? Icons.volume_up_rounded
+                    : Icons.volume_off_rounded,
                 tooltip: _soundEnabled ? 'Mute Audio (M)' : 'Unmute Audio (M)',
                 color: _soundEnabled ? Colors.white : Colors.white54,
                 onTap: _toggleSound,
@@ -1885,7 +1515,8 @@ class _HomePageState extends State<HomePage>
             ),
           Positioned.fill(
             child: CustomPaint(
-              painter: WorldCelestialPainter(biome: worldData.biome, time: _worldTime),
+              painter: WorldCelestialPainter(
+                  biome: worldData.biome, time: _worldTime),
             ),
           ),
           Positioned.fill(
@@ -1893,10 +1524,12 @@ class _HomePageState extends State<HomePage>
               painter: ParallaxMountainPainter(
                 scrollOffset: _mountainScroll,
                 biome: worldData.biome,
-                mountainColor: Color.lerp(worldData.pipeSecondary, Colors.black, 0.45)!
-                    .withValues(alpha: 0.32),
-                ridgeColor: Color.lerp(worldData.pipePrimary, Colors.black, 0.30)!
-                    .withValues(alpha: 0.22),
+                mountainColor:
+                    Color.lerp(worldData.pipeSecondary, Colors.black, 0.45)!
+                        .withValues(alpha: 0.32),
+                ridgeColor:
+                    Color.lerp(worldData.pipePrimary, Colors.black, 0.30)!
+                        .withValues(alpha: 0.22),
               ),
             ),
           ),
@@ -2043,22 +1676,37 @@ class _HomePageState extends State<HomePage>
   Widget _buildReadyOverlay(WorldBiomeData worldData) {
     return Positioned.fill(
       child: Container(
-        color: Colors.black.withValues(alpha: 0.18),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              Colors.black.withValues(alpha: 0.28),
+              Colors.transparent,
+              Colors.transparent,
+              Colors.black.withValues(alpha: 0.45),
+            ],
+            stops: const [0.0, 0.20, 0.68, 1.0],
+          ),
+        ),
         child: LayoutBuilder(
           builder: (context, constraints) {
-            final isCompact = constraints.maxHeight < 460.0;
+            final isCompact = constraints.maxHeight < 560.0;
             if (isCompact) {
               return Center(
                 child: SingleChildScrollView(
                   physics: const ClampingScrollPhysics(),
-                  padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
+                  padding:
+                      const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       const SizedBox(height: 6),
-                      _buildReadyTitle(),
+                      _buildReadyTitle(isCompact: true),
                       const SizedBox(height: 10),
-                      _buildReadyInstructions(),
+                      _buildEquippedBirdBadge(),
+                      const SizedBox(height: 10),
+                      _buildReadyCta(),
                       const SizedBox(height: 10),
                       _buildReadyBottomRow(),
                       const SizedBox(height: 6),
@@ -2068,15 +1716,17 @@ class _HomePageState extends State<HomePage>
               );
             }
             return Column(
-              mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 const Spacer(flex: 2),
                 _buildReadyTitle(),
-                const SizedBox(height: 22),
-                _buildReadyInstructions(),
+                const Spacer(flex: 3),
+                // Bird floats in the open space above this badge
+                _buildEquippedBirdBadge(),
+                const SizedBox(height: 12),
+                _buildReadyCta(),
                 const Spacer(flex: 3),
                 _buildReadyBottomRow(),
-                const SizedBox(height: 24),
+                const SizedBox(height: 14),
               ],
             );
           },
@@ -2085,215 +1735,463 @@ class _HomePageState extends State<HomePage>
     );
   }
 
-  Widget _buildReadyTitle() {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 10),
-          decoration: BoxDecoration(
-            gradient: const LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [
-                Color(0xFFFF9800),
-                Color(0xFFF57C00),
-                Color(0xFFE65100),
-              ],
+  Widget _buildReadyTitle({bool isCompact = false}) {
+    final floatY = isCompact ? 0.0 : sin(_worldTime * 2.8) * 3.5;
+    return Transform.translate(
+      offset: Offset(0, floatY),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            padding: EdgeInsets.symmetric(
+              horizontal: isCompact ? 18 : 24,
+              vertical: isCompact ? 6 : 9,
             ),
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: Colors.white, width: 3),
-            boxShadow: const [
-              BoxShadow(
-                color: Colors.black54,
-                blurRadius: 14,
-                offset: Offset(0, 5),
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  Color(0xFFFFB74D),
+                  Color(0xFFFF9800),
+                  Color(0xFFE65100),
+                ],
               ),
-            ],
-          ),
-          child: const Text(
-            'FLAPPY BIRD',
-            style: TextStyle(
-              fontSize: 32,
-              fontWeight: FontWeight.w900,
-              letterSpacing: 2.5,
-              color: Colors.white,
-              shadows: [
-                Shadow(
-                  color: Colors.black45,
-                  offset: Offset(0, 2),
-                  blurRadius: 4,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: Colors.white, width: 3.5),
+              boxShadow: [
+                const BoxShadow(
+                  color: Color(0xFFBF360C),
+                  offset: Offset(0, 4),
+                  blurRadius: 0,
+                ),
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.45),
+                  offset: const Offset(0, 8),
+                  blurRadius: 16,
                 ),
               ],
             ),
-          ),
-        ),
-        const SizedBox(height: 6),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-          decoration: BoxDecoration(
-            color: Colors.black.withValues(alpha: 0.65),
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: Colors.white24),
-          ),
-          child: const Text(
-            'NEO ARCADE • SKYBOUND EXPANSION',
-            style: TextStyle(
-              fontSize: 10,
-              fontWeight: FontWeight.w900,
-              letterSpacing: 1.8,
-              color: Color(0xFFFFD54F),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildReadyInstructions() {
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 24),
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-      decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.72),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: Colors.white30),
-        boxShadow: const [
-          BoxShadow(
-            color: Colors.black45,
-            blurRadius: 10,
-            offset: Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Column(
-        children: [
-          const Text(
-            'TAP OR PRESS SPACE TO FLY',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.bold,
-              letterSpacing: 1.5,
-              color: Colors.white,
+            child: Text(
+              'FLAPPY BIRD',
+              style: TextStyle(
+                fontSize: isCompact ? 24 : 32,
+                fontWeight: FontWeight.w900,
+                letterSpacing: 2.8,
+                color: Colors.white,
+                shadows: const [
+                  Shadow(
+                    color: Colors.black45,
+                    offset: Offset(0, 2),
+                    blurRadius: 4,
+                  ),
+                ],
+              ),
             ),
           ),
           const SizedBox(height: 6),
-          const Text(
-            'Clear Aero Pylons • Collect Sky Gems (+2) • Rule the Ranks!',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w500,
-              color: Color(0xFFFFE082),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.7),
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: const Color(0xFFFFD54F).withValues(alpha: 0.8),
+                width: 1.0,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: const Color(0xFFFFD54F).withValues(alpha: 0.25),
+                  blurRadius: 8,
+                ),
+              ],
             ),
-          ),
-          const SizedBox(height: 12),
-          Wrap(
-            alignment: WrapAlignment.center,
-            spacing: 8,
-            runSpacing: 4,
-            children: [
-              _buildKeyBadge('[SPACE] Fly'),
-              _buildKeyBadge('[P] Pause'),
-              _buildKeyBadge('[L] Ranks'),
-              _buildKeyBadge('[T] World'),
-              _buildKeyBadge('[S] Skin'),
-              _buildKeyBadge('[M] Audio'),
-            ],
+            child: const FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.star_rounded, color: Color(0xFFFFD54F), size: 11),
+                  SizedBox(width: 3),
+                  Text(
+                    'NEO ARCADE • SKYBOUND EXPANSION',
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 1.2,
+                      color: Color(0xFFFFD54F),
+                    ),
+                  ),
+                  SizedBox(width: 3),
+                  Icon(Icons.star_rounded, color: Color(0xFFFFD54F), size: 11),
+                ],
+              ),
+            ),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildReadyBottomRow() {
-    return Wrap(
-      alignment: WrapAlignment.center,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      spacing: 12,
-      runSpacing: 8,
-      children: [
-        if (_bestScore > 0)
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            decoration: BoxDecoration(
-              color: Colors.black.withValues(alpha: 0.6),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: Colors.white24),
+  Widget _buildEquippedBirdBadge() {
+    final skin = _currentSkinConfig;
+    final rarityData = BirdRarityData.all[skin.rarity]!;
+
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: _openAviaryDialog,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(
+          color: Colors.black.withValues(alpha: 0.70),
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(
+            color: rarityData.color.withValues(alpha: 0.85),
+            width: 1.5,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: rarityData.color.withValues(alpha: 0.3),
+              blurRadius: 10,
+              offset: const Offset(0, 2),
             ),
+            const BoxShadow(
+              color: Colors.black45,
+              blurRadius: 6,
+              offset: Offset(0, 3),
+            ),
+          ],
+        ),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 9,
+                height: 9,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: rarityData.color,
+                  boxShadow: [
+                    BoxShadow(
+                      color: rarityData.color,
+                      blurRadius: 5,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 7),
+              Text(
+                skin.name.toUpperCase(),
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w900,
+                  fontSize: 11,
+                  letterSpacing: 0.8,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                decoration: BoxDecoration(
+                  color: rarityData.badgeBackground,
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(
+                    color: rarityData.badgeBorder.withValues(alpha: 0.7),
+                    width: 0.8,
+                  ),
+                ),
+                child: Text(
+                  rarityData.label,
+                  style: TextStyle(
+                    color: rarityData.color,
+                    fontWeight: FontWeight.w900,
+                    fontSize: 8.5,
+                    letterSpacing: 0.7,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 5),
+              const Icon(
+                Icons.palette_outlined,
+                color: Colors.white70,
+                size: 13,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildReadyCta() {
+    final pulse = 1.0 + 0.035 * sin(_worldTime * 4.5);
+
+    return Transform.scale(
+      scale: pulse,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: _handleUserInput,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              colors: [
+                Color(0xFF00E676),
+                Color(0xFF00C853),
+              ],
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+            ),
+            borderRadius: BorderRadius.circular(28),
+            border: Border.all(color: Colors.white, width: 2.5),
+            boxShadow: [
+              const BoxShadow(
+                color: Color(0xFF1B5E20),
+                offset: Offset(0, 4),
+                blurRadius: 0,
+              ),
+              BoxShadow(
+                color: const Color(0xFF00E676).withValues(alpha: 0.55),
+                blurRadius: 16,
+                offset: const Offset(0, 4),
+              ),
+              const BoxShadow(
+                color: Colors.black45,
+                blurRadius: 8,
+                offset: Offset(0, 6),
+              ),
+            ],
+          ),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(Icons.star_rounded, color: Color(0xFFFFD54F), size: 18),
-                const SizedBox(width: 6),
-                Text(
-                  'BEST SCORE: $_bestScore',
-                  style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w800,
+                Container(
+                  padding: const EdgeInsets.all(3),
+                  decoration: const BoxDecoration(
+                    shape: BoxShape.circle,
                     color: Colors.white,
+                  ),
+                  child: const Icon(
+                    Icons.play_arrow_rounded,
+                    color: Color(0xFF00C853),
+                    size: 16,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                const Text(
+                  'TAP OR PRESS SPACE TO FLY',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 1.1,
+                    color: Colors.white,
+                    shadows: [
+                      Shadow(
+                        color: Colors.black38,
+                        offset: Offset(0, 1.5),
+                        blurRadius: 3,
+                      ),
+                    ],
                   ),
                 ),
               ],
             ),
           ),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildReadyBottomRow() {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        // 1. Stats row: Best Score & Sky Gems
+        Wrap(
+          alignment: WrapAlignment.center,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 10,
+          runSpacing: 6,
+          children: [
+            if (_bestScore > 0)
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.65),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: Colors.white24, width: 1.2),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.star_rounded,
+                        color: Color(0xFFFFD54F), size: 17),
+                    const SizedBox(width: 5),
+                    Text(
+                      'BEST SCORE: $_bestScore',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 0.5,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.65),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: const Color(0xFFFFD700).withValues(alpha: 0.6),
+                  width: 1.2,
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.diamond_rounded,
+                      color: Color(0xFFFFD700), size: 17),
+                  const SizedBox(width: 5),
+                  Text(
+                    'SKY GEMS: $_totalGems',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 0.5,
+                      color: Color(0xFFFFD700),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+
+        // 2. Arcade Action Dock
+        Wrap(
+          alignment: WrapAlignment.center,
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            _buildArcadeDockButton(
+              label: 'AVIARY',
+              icon: Icons.palette_rounded,
+              gradientColors: const [Color(0xFFFF7043), Color(0xFFD84315)],
+              onTap: _openAviaryDialog,
+            ),
+            _buildArcadeDockButton(
+              label: 'WORLDS',
+              icon: Icons.public_rounded,
+              gradientColors: const [Color(0xFF29B6F6), Color(0xFF0277BD)],
+              onTap: _openWorldsDialog,
+            ),
+            _buildArcadeDockButton(
+              label: 'MISSIONS',
+              icon: Icons.stars_rounded,
+              gradientColors: const [Color(0xFF26A69A), Color(0xFF00695C)],
+              onTap: _openQuestsDialog,
+            ),
+            _buildArcadeDockButton(
+              label: 'LEADERBOARD',
+              icon: Icons.emoji_events_rounded,
+              gradientColors: const [Color(0xFFFFA726), Color(0xFFEF6C00)],
+              onTap: _openLeaderboard,
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+
+        // 3. Subtle desktop keyboard shortcuts
+        Wrap(
+          alignment: WrapAlignment.center,
+          spacing: 6,
+          runSpacing: 4,
+          children: [
+            _buildKeyBadge('[SPACE] Fly'),
+            _buildKeyBadge('[S] Aviary'),
+            _buildKeyBadge('[T] Worlds'),
+            _buildKeyBadge('[L] Ranks'),
+            _buildKeyBadge('[P] Pause'),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildArcadeDockButton({
+    required String label,
+    required IconData icon,
+    required List<Color> gradientColors,
+    required VoidCallback onTap,
+  }) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: () {
+          AudioManager.instance.playClick();
+          _triggerHaptic(HapticFeedbackType.selection);
+          onTap();
+        },
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
           decoration: BoxDecoration(
-            color: Colors.black.withValues(alpha: 0.6),
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: const Color(0xFFFFD700).withValues(alpha: 0.5), width: 1.2),
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: gradientColors,
+            ),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+                color: Colors.white.withValues(alpha: 0.8), width: 1.5),
+            boxShadow: [
+              BoxShadow(
+                color: gradientColors.last.withValues(alpha: 0.5),
+                offset: const Offset(0, 3),
+                blurRadius: 0,
+              ),
+              const BoxShadow(
+                color: Colors.black38,
+                offset: Offset(0, 4),
+                blurRadius: 6,
+              ),
+            ],
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.diamond_rounded, color: Color(0xFFFFD700), size: 18),
-              const SizedBox(width: 6),
+              Icon(icon, color: Colors.white, size: 15),
+              const SizedBox(width: 5),
               Text(
-                'SKY GEMS: $_totalGems',
+                label,
                 style: const TextStyle(
-                  fontSize: 14,
+                  fontSize: 11,
                   fontWeight: FontWeight.w900,
-                  color: Color(0xFFFFD700),
+                  letterSpacing: 0.6,
+                  color: Colors.white,
+                  shadows: [
+                    Shadow(
+                      color: Colors.black45,
+                      offset: Offset(0, 1),
+                      blurRadius: 2,
+                    ),
+                  ],
                 ),
               ),
             ],
           ),
         ),
-        ElevatedButton.icon(
-          onPressed: _openLeaderboard,
-          icon: const Icon(Icons.emoji_events_rounded, size: 16),
-          label: const Text(
-            'LEADERBOARD',
-            style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-          ),
-          style: ElevatedButton.styleFrom(
-            backgroundColor: const Color(0xFFF09030),
-            foregroundColor: Colors.white,
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(10),
-            ),
-          ),
-        ),
-        ElevatedButton.icon(
-          onPressed: _openQuestsDialog,
-          icon: const Icon(Icons.stars_rounded, size: 16),
-          label: const Text(
-            'MISSIONS',
-            style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-          ),
-          style: ElevatedButton.styleFrom(
-            backgroundColor: const Color(0xFF10B981),
-            foregroundColor: Colors.black,
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(10),
-            ),
-          ),
-        ),
-      ],
+      ),
     );
   }
 
@@ -2301,16 +2199,17 @@ class _HomePageState extends State<HomePage>
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(
-        color: Colors.white12,
-        borderRadius: BorderRadius.circular(4),
-        border: Border.all(color: Colors.white24),
+        color: Colors.black.withValues(alpha: 0.45),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: Colors.white12, width: 0.8),
       ),
       child: Text(
         text,
         style: const TextStyle(
-          fontSize: 10,
-          color: Colors.white70,
+          fontSize: 9,
+          color: Colors.white60,
           fontWeight: FontWeight.w600,
+          letterSpacing: 0.4,
         ),
       ),
     );
@@ -2352,7 +2251,8 @@ class _HomePageState extends State<HomePage>
                   ),
                   const SizedBox(height: 16),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 16, vertical: 10),
                     decoration: BoxDecoration(
                       color: Colors.black.withValues(alpha: 0.45),
                       borderRadius: BorderRadius.circular(12),
@@ -2363,21 +2263,38 @@ class _HomePageState extends State<HomePage>
                       children: [
                         Column(
                           children: [
-                            const Text('SCORE', style: TextStyle(fontSize: 10, color: Colors.white70, fontWeight: FontWeight.bold)),
+                            const Text('SCORE',
+                                style: TextStyle(
+                                    fontSize: 10,
+                                    color: Colors.white70,
+                                    fontWeight: FontWeight.bold)),
                             const SizedBox(height: 2),
-                            Text('$_score', style: const TextStyle(fontSize: 18, color: Colors.white, fontWeight: FontWeight.w900)),
+                            Text('$_score',
+                                style: const TextStyle(
+                                    fontSize: 18,
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w900)),
                           ],
                         ),
                         Container(width: 1, height: 26, color: Colors.white12),
                         Column(
                           children: [
-                            const Text('RUN GEMS', style: TextStyle(fontSize: 10, color: Color(0xFFFFD700), fontWeight: FontWeight.bold)),
+                            const Text('RUN GEMS',
+                                style: TextStyle(
+                                    fontSize: 10,
+                                    color: Color(0xFFFFD700),
+                                    fontWeight: FontWeight.bold)),
                             const SizedBox(height: 2),
                             Row(
                               children: [
-                                const Icon(Icons.diamond_rounded, size: 14, color: Color(0xFFFFD700)),
+                                const Icon(Icons.diamond_rounded,
+                                    size: 14, color: Color(0xFFFFD700)),
                                 const SizedBox(width: 3),
-                                Text('+$_gemsThisGame', style: const TextStyle(fontSize: 18, color: Color(0xFFFFD700), fontWeight: FontWeight.w900)),
+                                Text('+$_gemsThisGame',
+                                    style: const TextStyle(
+                                        fontSize: 18,
+                                        color: Color(0xFFFFD700),
+                                        fontWeight: FontWeight.w900)),
                               ],
                             ),
                           ],
@@ -2385,9 +2302,17 @@ class _HomePageState extends State<HomePage>
                         Container(width: 1, height: 26, color: Colors.white12),
                         Column(
                           children: [
-                            const Text('WALLET', style: TextStyle(fontSize: 10, color: Color(0xFF38BDF8), fontWeight: FontWeight.bold)),
+                            const Text('WALLET',
+                                style: TextStyle(
+                                    fontSize: 10,
+                                    color: Color(0xFF38BDF8),
+                                    fontWeight: FontWeight.bold)),
                             const SizedBox(height: 2),
-                            Text('$_totalGems', style: const TextStyle(fontSize: 18, color: Color(0xFF38BDF8), fontWeight: FontWeight.w900)),
+                            Text('$_totalGems',
+                                style: const TextStyle(
+                                    fontSize: 18,
+                                    color: Color(0xFF38BDF8),
+                                    fontWeight: FontWeight.w900)),
                           ],
                         ),
                       ],
@@ -2397,7 +2322,8 @@ class _HomePageState extends State<HomePage>
                   ElevatedButton.icon(
                     onPressed: _togglePause,
                     icon: const Icon(Icons.play_arrow_rounded),
-                    label: const Text('RESUME', style: TextStyle(fontWeight: FontWeight.w900)),
+                    label: const Text('RESUME',
+                        style: TextStyle(fontWeight: FontWeight.w900)),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: const Color(0xFF4CAF50),
                       foregroundColor: Colors.white,
@@ -2411,7 +2337,8 @@ class _HomePageState extends State<HomePage>
                   ElevatedButton.icon(
                     onPressed: _openLeaderboard,
                     icon: const Icon(Icons.emoji_events_rounded),
-                    label: const Text('LEADERBOARD', style: TextStyle(fontWeight: FontWeight.w900)),
+                    label: const Text('LEADERBOARD',
+                        style: TextStyle(fontWeight: FontWeight.w900)),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: const Color(0xFFF09030),
                       foregroundColor: Colors.white,
@@ -2425,7 +2352,8 @@ class _HomePageState extends State<HomePage>
                   ElevatedButton.icon(
                     onPressed: _openSettingsDialog,
                     icon: const Icon(Icons.settings_rounded),
-                    label: const Text('SETTINGS', style: TextStyle(fontWeight: FontWeight.w900)),
+                    label: const Text('SETTINGS',
+                        style: TextStyle(fontWeight: FontWeight.w900)),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: const Color(0xFF607D8B),
                       foregroundColor: Colors.white,
@@ -2438,7 +2366,10 @@ class _HomePageState extends State<HomePage>
                   const SizedBox(height: 10),
                   TextButton(
                     onPressed: _restartGame,
-                    child: const Text('RESTART TO READY', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.white70)),
+                    child: const Text('RESTART TO READY',
+                        style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            color: Colors.white70)),
                   ),
                 ],
               ),
@@ -2512,14 +2443,23 @@ class _HomePageState extends State<HomePage>
                                 _buildMedalBadge(_score),
                               ],
                             ),
-                            Container(width: 1.5, height: 50, color: Colors.white12),
+                            Container(
+                                width: 1.5, height: 50, color: Colors.white12),
                             Column(
                               crossAxisAlignment: CrossAxisAlignment.end,
                               children: [
                                 Row(
                                   children: [
-                                    const Text('SCORE: ', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Colors.white70)),
-                                    Text('$_score', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: Colors.white)),
+                                    const Text('SCORE: ',
+                                        style: TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.bold,
+                                            color: Colors.white70)),
+                                    Text('$_score',
+                                        style: const TextStyle(
+                                            fontSize: 22,
+                                            fontWeight: FontWeight.w900,
+                                            color: Colors.white)),
                                   ],
                                 ),
                                 const SizedBox(height: 4),
@@ -2528,15 +2468,29 @@ class _HomePageState extends State<HomePage>
                                     if (_isNewHighScore)
                                       Container(
                                         margin: const EdgeInsets.only(right: 6),
-                                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 5, vertical: 2),
                                         decoration: BoxDecoration(
                                           color: Colors.red,
-                                          borderRadius: BorderRadius.circular(4),
+                                          borderRadius:
+                                              BorderRadius.circular(4),
                                         ),
-                                        child: const Text('NEW', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: Colors.white)),
+                                        child: const Text('NEW',
+                                            style: TextStyle(
+                                                fontSize: 10,
+                                                fontWeight: FontWeight.w900,
+                                                color: Colors.white)),
                                       ),
-                                    const Text('BEST: ', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Colors.white70)),
-                                    Text('$_bestScore', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: Colors.white)),
+                                    const Text('BEST: ',
+                                        style: TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.bold,
+                                            color: Colors.white70)),
+                                    Text('$_bestScore',
+                                        style: const TextStyle(
+                                            fontSize: 22,
+                                            fontWeight: FontWeight.w900,
+                                            color: Colors.white)),
                                   ],
                                 ),
                               ],
@@ -2546,16 +2500,19 @@ class _HomePageState extends State<HomePage>
                         if (_recordSubmittedThisRound) ...[
                           const SizedBox(height: 10),
                           Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 4),
                             decoration: BoxDecoration(
                               color: const Color(0xFF1B3B22),
                               borderRadius: BorderRadius.circular(6),
-                              border: Border.all(color: const Color(0xFF4CAF50)),
+                              border:
+                                  Border.all(color: const Color(0xFF4CAF50)),
                             ),
                             child: Row(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
-                                const Icon(Icons.check_circle_rounded, color: Color(0xFF4CAF50), size: 16),
+                                const Icon(Icons.check_circle_rounded,
+                                    color: Color(0xFF4CAF50), size: 16),
                                 const SizedBox(width: 6),
                                 Text(
                                   'Score recorded for pilot $_pilotName!',
@@ -2571,25 +2528,29 @@ class _HomePageState extends State<HomePage>
                         ],
                         const SizedBox(height: 12),
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 8),
                           decoration: BoxDecoration(
                             color: const Color(0xFF1E2630),
                             borderRadius: BorderRadius.circular(12),
                             border: Border.all(
-                              color: const Color(0xFFFFD700).withValues(alpha: 0.4),
+                              color: const Color(0xFFFFD700)
+                                  .withValues(alpha: 0.4),
                               width: 1.2,
                             ),
                           ),
                           child: Column(
                             children: [
                               Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
                                 children: [
                                   Flexible(
                                     child: Row(
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
-                                        const Icon(Icons.diamond_rounded, color: Color(0xFFFFD700), size: 16),
+                                        const Icon(Icons.diamond_rounded,
+                                            color: Color(0xFFFFD700), size: 16),
                                         const SizedBox(width: 4),
                                         Flexible(
                                           child: Text(
@@ -2609,7 +2570,8 @@ class _HomePageState extends State<HomePage>
                                   ),
                                   const SizedBox(width: 6),
                                   Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 6, vertical: 2),
                                     decoration: BoxDecoration(
                                       color: Colors.black54,
                                       borderRadius: BorderRadius.circular(10),
@@ -2626,7 +2588,8 @@ class _HomePageState extends State<HomePage>
                                             fontWeight: FontWeight.w600,
                                           ),
                                         ),
-                                        const Icon(Icons.diamond_rounded, color: Color(0xFFFFD700), size: 12),
+                                        const Icon(Icons.diamond_rounded,
+                                            color: Color(0xFFFFD700), size: 12),
                                         const SizedBox(width: 2),
                                         Text(
                                           '$_totalGems',
@@ -2648,7 +2611,8 @@ class _HomePageState extends State<HomePage>
                                   child: Text(
                                     '$_gemPickupsThisGame crystal${_gemPickupsThisGame == 1 ? '' : 's'} collected in this flight',
                                     style: TextStyle(
-                                      color: Colors.white.withValues(alpha: 0.6),
+                                      color:
+                                          Colors.white.withValues(alpha: 0.6),
                                       fontSize: 10,
                                       fontStyle: FontStyle.italic,
                                     ),
@@ -2661,7 +2625,9 @@ class _HomePageState extends State<HomePage>
                                 const SizedBox(height: 6),
                                 Row(
                                   children: [
-                                    Icon(_nextLockedSkin!.icon, size: 14, color: _nextLockedSkin!.particleColor),
+                                    Icon(_nextLockedSkin!.icon,
+                                        size: 14,
+                                        color: _nextLockedSkin!.particleColor),
                                     const SizedBox(width: 6),
                                     Expanded(
                                       child: Text(
@@ -2677,7 +2643,8 @@ class _HomePageState extends State<HomePage>
                                     Text(
                                       '$_totalGems / ${_nextLockedSkin!.gemCost} 💎',
                                       style: TextStyle(
-                                        color: _totalGems >= _nextLockedSkin!.gemCost
+                                        color: _totalGems >=
+                                                _nextLockedSkin!.gemCost
                                             ? const Color(0xFF4CAF50)
                                             : const Color(0xFFFFD700),
                                         fontSize: 11,
@@ -2690,7 +2657,9 @@ class _HomePageState extends State<HomePage>
                                 ClipRRect(
                                   borderRadius: BorderRadius.circular(3),
                                   child: LinearProgressIndicator(
-                                    value: (_totalGems / _nextLockedSkin!.gemCost).clamp(0.0, 1.0),
+                                    value:
+                                        (_totalGems / _nextLockedSkin!.gemCost)
+                                            .clamp(0.0, 1.0),
                                     minHeight: 4,
                                     backgroundColor: Colors.white12,
                                     valueColor: AlwaysStoppedAnimation<Color>(
@@ -2740,12 +2709,14 @@ class _HomePageState extends State<HomePage>
                         icon: const Icon(Icons.emoji_events_rounded, size: 18),
                         label: const Text(
                           'RANKS',
-                          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900),
+                          style: TextStyle(
+                              fontSize: 13, fontWeight: FontWeight.w900),
                         ),
                         style: ElevatedButton.styleFrom(
                           backgroundColor: const Color(0xFFF09030),
                           foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 12),
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(10),
                           ),
@@ -2806,7 +2777,8 @@ class _HomePageState extends State<HomePage>
       return Container(
         width: 44,
         height: 44,
-        decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.grey.shade800),
+        decoration:
+            BoxDecoration(shape: BoxShape.circle, color: Colors.grey.shade800),
         child: const Icon(Icons.lock_outline, size: 22, color: Colors.white54),
       );
     }
@@ -2821,7 +2793,8 @@ class _HomePageState extends State<HomePage>
           color: medalColor,
           border: Border.all(color: Colors.white, width: 2.5),
           boxShadow: const [
-            BoxShadow(color: Colors.black26, blurRadius: 4, offset: Offset(0, 2)),
+            BoxShadow(
+                color: Colors.black26, blurRadius: 4, offset: Offset(0, 2)),
           ],
         ),
         child: const Icon(Icons.emoji_events, size: 24, color: Colors.white),
@@ -2856,7 +2829,9 @@ class _GroundStripePainter extends CustomPainter {
     const double toothHeight = 4.0;
     final double toothStartX = -toothWidth + (-offset % (toothWidth * 2));
 
-    for (double x = toothStartX; x < size.width + toothWidth * 2; x += toothWidth * 2) {
+    for (double x = toothStartX;
+        x < size.width + toothWidth * 2;
+        x += toothWidth * 2) {
       canvas.drawRect(
         Rect.fromLTWH(x, 0, toothWidth, toothHeight),
         toothPaint,
@@ -2971,3 +2946,12 @@ class _StarPainter extends CustomPainter {
       oldDelegate.time != time;
 }
 
+/// Simulates a normalized bird trajectory under standard physics for a given arena height.
+/// Returns normalized y positions (y / arenaH) per step.
+@visibleForTesting
+List<double> simulateBirdTrajectory({
+  required double arenaH,
+  required int steps,
+  double step = 1.0 / 120.0,
+}) =>
+    GameEngine.simulateTrajectory(arenaH: arenaH, steps: steps, step: step);

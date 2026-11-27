@@ -4,18 +4,21 @@ import 'dart:math';
 // Flutter Material Design library for colors, icons, and UI metadata
 import 'package:flutter/material.dart';
 
+import 'date_keys.dart';
+import 'game_engine.dart';
+
+export 'game_engine.dart'
+    show
+        GameStatus,
+        PowerUpType,
+        ActivePowerUp,
+        PowerUpItem,
+        PipePair,
+        FloatingGem;
+
 // =============================================================================
 // 1. POWER-UPS & SPECIAL ABILITIES
 // =============================================================================
-
-/// Enumeration of collectible special abilities that spawn during active flight.
-enum PowerUpType {
-  shield,          // Protects the flyer from a single collision impact
-  slowMotion,      // Temporarily reduces flight and obstacle speed by 40%
-  magnet,          // Pulls nearby gems toward the bird automatically
-  scoreMultiplier, // Doubles all gate clearances and gem points (2x)
-  ghost,           // Allows passing through obstacles safely without collision
-}
 
 /// Metadata and visual definitions for each power-up ability.
 class PowerUpData {
@@ -71,7 +74,8 @@ class PowerUpData {
     PowerUpType.ghost: PowerUpData(
       type: PowerUpType.ghost,
       label: 'PHASE SHIFT',
-      description: 'Flyer becomes intangible, gliding safely through obstacles.',
+      description:
+          'Flyer becomes intangible, gliding safely through obstacles.',
       icon: Icons.auto_awesome_rounded,
       color: Color(0xFF00E676),
       durationSeconds: 6.0,
@@ -81,47 +85,6 @@ class PowerUpData {
   static PowerUpData of(PowerUpType type) => all[type]!;
 }
 
-/// Active power-up instance running on the player during gameplay.
-class ActivePowerUp {
-  final PowerUpType type;
-  double remainingSeconds;
-  final double totalSeconds;
-
-  ActivePowerUp({
-    required this.type,
-    required this.remainingSeconds,
-    required this.totalSeconds,
-  });
-
-  double get progress => (remainingSeconds / totalSeconds).clamp(0.0, 1.0);
-
-  bool update(double dt) {
-    remainingSeconds -= dt;
-    return remainingSeconds > 0.0;
-  }
-}
-
-/// A collectible power-up orb floating in the game world.
-class PowerUpItem {
-  double x;
-  double y;
-  final double baseY;
-  final PowerUpType type;
-  double hoverTime = 0.0;
-  bool collected = false;
-
-  PowerUpItem({
-    required this.x,
-    required this.baseY,
-    required this.type,
-  }) : y = baseY;
-
-  void update(double dt) {
-    hoverTime += dt;
-    y = baseY + sin(hoverTime * 4.5) * 8.0;
-  }
-}
-
 // =============================================================================
 // 2. DYNAMIC WORLDS & BIOMES (7 UNIQUE WORLDS)
 // =============================================================================
@@ -129,12 +92,12 @@ class PowerUpItem {
 /// The 7 unlockable atmospheric game worlds.
 enum WorldBiome {
   sunriseValley, // Warm morning hues, puffy golden clouds, lush aero pylons
-  neonCity,      // Cyberpunk skyline, glowing obsidian pylons, neon grid
-  enchantedForest,// Mystical twilight, emerald flora, floating fireflies
+  neonCity, // Cyberpunk skyline, glowing obsidian pylons, neon grid
+  enchantedForest, // Mystical twilight, emerald flora, floating fireflies
   frozenKingdom, // Glacial peaks, crystalline obstacles, falling snow
-  cosmicGalaxy,  // Deep interstellar nebulae, starfields, cosmic pylons
+  cosmicGalaxy, // Deep interstellar nebulae, starfields, cosmic pylons
   volcanicSkies, // Magma caldera, rising embers, obsidian pillars
-  dreamland,     // Pastel cloudscape, floating sparkles, marshmallow pillars
+  dreamland, // Pastel cloudscape, floating sparkles, marshmallow pillars
 }
 
 /// Holds all visual palettes, ambient particle types, and progression requirements for a biome.
@@ -182,7 +145,8 @@ class WorldBiomeData {
     id: 'sunrise_valley',
     name: 'Sunrise Valley',
     subtitle: 'Dawn of Flight',
-    description: 'Golden morning skies with gentle updrafts and emerald terrain.',
+    description:
+        'Golden morning skies with gentle updrafts and emerald terrain.',
     unlockGems: 0,
     unlockScore: 0,
     icon: Icons.wb_sunny_rounded,
@@ -326,7 +290,8 @@ class WorldBiomeData {
     id: 'dreamland',
     name: 'Dreamland',
     subtitle: 'Pastel Cloudscape',
-    description: 'Weightless pastel clouds, stardust sparkles, and candy pylons.',
+    description:
+        'Weightless pastel clouds, stardust sparkles, and candy pylons.',
     unlockGems: 350,
     unlockScore: 100,
     icon: Icons.cloud_circle_rounded,
@@ -518,6 +483,41 @@ class BirdSkinConfig {
     this.blendMode = BlendMode.srcATop,
   });
 
+  /// The dedicated high-resolution sprite asset featuring pixel-perfect classic facial features
+  /// (white eye, pupil, cyan shine, orange & red lips) on the skin-specific plumage.
+  String get assetPath {
+    switch (id) {
+      case BirdSkinId.classic:
+        return 'images/flappybg.png';
+      case BirdSkinId.bluebird:
+        return 'images/bird_bluebird.png';
+      case BirdSkinId.yellowbird:
+        return 'images/bird_yellowbird.png';
+      case BirdSkinId.golden:
+        return 'images/bird_golden.png';
+      case BirdSkinId.jungle:
+        return 'images/bird_jungle.png';
+      case BirdSkinId.arctic:
+        return 'images/bird_arctic.png';
+      case BirdSkinId.phoenix:
+        return 'images/bird_phoenix.png';
+      case BirdSkinId.cyber:
+        return 'images/bird_cyber.png';
+      case BirdSkinId.shadow:
+        return 'images/bird_shadow.png';
+      case BirdSkinId.galaxyPhoenix:
+        return 'images/bird_galaxy_phoenix.png';
+      case BirdSkinId.thunderBird:
+        return 'images/bird_thunder_bird.png';
+      case BirdSkinId.dragonBird:
+        return 'images/bird_dragon_bird.png';
+      case BirdSkinId.celestialBird:
+        return 'images/bird_celestial_bird.png';
+      case BirdSkinId.eternalPhoenix:
+        return 'images/bird_eternal_phoenix.png';
+    }
+  }
+
   // --- COMMON BIRDS ---
   static const BirdSkinConfig classic = BirdSkinConfig(
     id: BirdSkinId.classic,
@@ -568,7 +568,8 @@ class BirdSkinConfig {
     id: BirdSkinId.golden,
     name: 'Golden Champion',
     title: 'Hall of Famer',
-    description: 'Forged from pure championship gold with radiant sparkle trails.',
+    description:
+        'Forged from pure championship gold with radiant sparkle trails.',
     rarity: BirdRarity.rare,
     gemCost: 75,
     particleColor: Color(0xFFFFD700),
@@ -583,7 +584,8 @@ class BirdSkinConfig {
     id: BirdSkinId.jungle,
     name: 'Jungle Bird',
     title: 'Canopy Glider',
-    description: 'Emerald and lime plumage adapted for dodging rainforest roots.',
+    description:
+        'Emerald and lime plumage adapted for dodging rainforest roots.',
     rarity: BirdRarity.rare,
     gemCost: 90,
     particleColor: Color(0xFF00E676),
@@ -629,7 +631,8 @@ class BirdSkinConfig {
     id: BirdSkinId.cyber,
     name: 'Cyber Bird',
     title: 'Grid Runner',
-    description: 'High-frequency electric cyan hull trailing digital telemetry.',
+    description:
+        'High-frequency electric cyan hull trailing digital telemetry.',
     rarity: BirdRarity.epic,
     gemCost: 190,
     particleColor: Color(0xFF00E5FF),
@@ -644,7 +647,8 @@ class BirdSkinConfig {
     id: BirdSkinId.shadow,
     name: 'Shadow Bird',
     title: 'Night Stalker',
-    description: 'Enigmatic dark matter shroud trailing spectral violet tendrils.',
+    description:
+        'Enigmatic dark matter shroud trailing spectral violet tendrils.',
     rarity: BirdRarity.epic,
     gemCost: 220,
     particleColor: Color(0xFF7C4DFF),
@@ -660,7 +664,8 @@ class BirdSkinConfig {
     id: BirdSkinId.galaxyPhoenix,
     name: 'Galaxy Phoenix',
     title: 'Void Drifter',
-    description: 'Interstellar nebula flyer infused with cosmic starlight and gravity rings.',
+    description:
+        'Interstellar nebula flyer infused with cosmic starlight and gravity rings.',
     rarity: BirdRarity.legendary,
     gemCost: 320,
     particleColor: Color(0xFFE040FB),
@@ -675,7 +680,8 @@ class BirdSkinConfig {
     id: BirdSkinId.thunderBird,
     name: 'Thunder Bird',
     title: 'Stormbringer',
-    description: 'Crackling with supersonic electrostatic potential and lightning.',
+    description:
+        'Crackling with supersonic electrostatic potential and lightning.',
     rarity: BirdRarity.legendary,
     gemCost: 360,
     particleColor: Color(0xFFFFD600),
@@ -690,7 +696,8 @@ class BirdSkinConfig {
     id: BirdSkinId.dragonBird,
     name: 'Dragon Bird',
     title: 'Drakon',
-    description: 'Ancient scaled aerodynamic titan emitting molten magma fireballs.',
+    description:
+        'Ancient scaled aerodynamic titan emitting molten magma fireballs.',
     rarity: BirdRarity.legendary,
     gemCost: 420,
     particleColor: Color(0xFFFF1744),
@@ -706,7 +713,8 @@ class BirdSkinConfig {
     id: BirdSkinId.celestialBird,
     name: 'Celestial Bird',
     title: 'Star Sovereign',
-    description: 'Transcendent starlight entity that glides upon cosmic aurora currents.',
+    description:
+        'Transcendent starlight entity that glides upon cosmic aurora currents.',
     rarity: BirdRarity.mythical,
     gemCost: 550,
     particleColor: Color(0xFFFFFFFF),
@@ -721,7 +729,8 @@ class BirdSkinConfig {
     id: BirdSkinId.eternalPhoenix,
     name: 'Eternal Phoenix',
     title: 'Immortal Flame',
-    description: 'The supreme celestial deity of the skies. Reborn endlessly from stardust.',
+    description:
+        'The supreme celestial deity of the skies. Reborn endlessly from stardust.',
     rarity: BirdRarity.mythical,
     gemCost: 700,
     particleColor: Color(0xFFFFAB00),
@@ -755,7 +764,8 @@ class BirdSkinConfig {
 
   static BirdSkinConfig fromStringId(String idStr) {
     for (final skin in all) {
-      if (skin.id.name == idStr || skin.name.toLowerCase() == idStr.toLowerCase()) {
+      if (skin.id.name == idStr ||
+          skin.name.toLowerCase() == idStr.toLowerCase()) {
         return skin;
       }
     }
@@ -814,26 +824,30 @@ class DailyChallenge {
     final seed = date.year * 10000 + date.month * 100 + date.day;
     final rand = Random(seed);
 
+    final scoreTarget = 15 + rand.nextInt(15);
+    final gemTarget = 10 + rand.nextInt(15);
+    final flapTarget = 40 + rand.nextInt(40);
+
     final pools = [
       DailyChallenge(
         id: 'daily_score_${date.day}',
         title: 'Sky Ace',
-        description: 'Score ${15 + rand.nextInt(15)} points in a single flight.',
-        target: 15 + rand.nextInt(15),
+        description: 'Score $scoreTarget points in a single flight.',
+        target: scoreTarget,
         rewardGems: 20,
       ),
       DailyChallenge(
         id: 'daily_gems_${date.day}',
         title: 'Gem Harvester',
-        description: 'Collect ${10 + rand.nextInt(15)} Sky Gems across runs.',
-        target: 10 + rand.nextInt(15),
+        description: 'Collect $gemTarget Sky Gems across runs.',
+        target: gemTarget,
         rewardGems: 25,
       ),
       DailyChallenge(
         id: 'daily_flaps_${date.day}',
         title: 'Endurance Pilot',
-        description: 'Perform ${40 + rand.nextInt(40)} wing flaps today.',
-        target: 40 + rand.nextInt(40),
+        description: 'Perform $flapTarget wing flaps today.',
+        target: flapTarget,
         rewardGems: 15,
       ),
       DailyChallenge(
@@ -890,7 +904,8 @@ class WeeklyChallenge {
         'isClaimed': isClaimed,
       };
 
-  factory WeeklyChallenge.fromJson(Map<String, dynamic> json) => WeeklyChallenge(
+  factory WeeklyChallenge.fromJson(Map<String, dynamic> json) =>
+      WeeklyChallenge(
         id: json['id'] as String? ?? 'weekly_marathon',
         title: json['title'] as String? ?? 'Weekly Marathon',
         description: json['description'] as String? ?? '',
@@ -901,27 +916,25 @@ class WeeklyChallenge {
       );
 
   static List<WeeklyChallenge> generateForWeek(DateTime date) {
-    // Week number calculation
-    final dayOfYear = int.parse("${date.difference(DateTime(date.year, 1, 1)).inDays}");
-    final weekNumber = ((dayOfYear - date.weekday + 10) / 7).floor();
+    final key = weekKey(date);
 
     return [
       WeeklyChallenge(
-        id: 'weekly_points_${date.year}_$weekNumber',
+        id: 'weekly_points_$key',
         title: 'Weekly Grand Marathon',
         description: 'Score 120 cumulative points this week.',
         target: 120,
         rewardGems: 75,
       ),
       WeeklyChallenge(
-        id: 'weekly_gems_${date.year}_$weekNumber',
+        id: 'weekly_gems_$key',
         title: 'Treasury Hoarder',
         description: 'Collect 80 Sky Gems across all biomes this week.',
         target: 80,
         rewardGems: 85,
       ),
       WeeklyChallenge(
-        id: 'weekly_flaps_${date.year}_$weekNumber',
+        id: 'weekly_flaps_$key',
         title: 'Skybound Titan',
         description: 'Log 400 total wing flaps this week.',
         target: 400,
@@ -1048,7 +1061,8 @@ class Achievement {
         'isClaimed': isClaimed,
       };
 
-  factory Achievement.fromJson(Map<String, dynamic> json, IconData defaultIcon, AchievementCategory defaultCategory) =>
+  factory Achievement.fromJson(Map<String, dynamic> json, IconData defaultIcon,
+          AchievementCategory defaultCategory) =>
       Achievement(
         id: json['id'] as String? ?? '',
         title: json['title'] as String? ?? '',
@@ -1072,7 +1086,8 @@ class Achievement {
         Achievement(
           id: 'first_flight',
           title: 'First Flight',
-          description: 'Launch your flyer into the skies for the very first time.',
+          description:
+              'Launch your flyer into the skies for the very first time.',
           category: AchievementCategory.flightMaster,
           icon: Icons.flight_takeoff_rounded,
           target: 1,
@@ -1168,7 +1183,8 @@ class Achievement {
         Achievement(
           id: 'time_warp_pro',
           title: 'Chronos Pilot',
-          description: 'Pass 5 obstacles while Time Warp slow motion is active.',
+          description:
+              'Pass 5 obstacles while Time Warp slow motion is active.',
           category: AchievementCategory.survivalExpert,
           icon: Icons.speed_rounded,
           target: 5,
@@ -1177,7 +1193,8 @@ class Achievement {
         Achievement(
           id: 'ghost_pass',
           title: 'Phantom Glider',
-          description: 'Pass through 3 barriers safely while in Phase Shift mode.',
+          description:
+              'Pass through 3 barriers safely while in Phase Shift mode.',
           category: AchievementCategory.survivalExpert,
           icon: Icons.auto_awesome_motion_rounded,
           target: 3,
@@ -1264,7 +1281,8 @@ class Achievement {
         Achievement(
           id: 'unlock_mythical_bird',
           title: 'Mythic Deity',
-          description: 'Acquire a Mythical tier flyer skin (Celestial or Eternal).',
+          description:
+              'Acquire a Mythical tier flyer skin (Celestial or Eternal).',
           category: AchievementCategory.legendaryHunter,
           icon: Icons.workspace_premium_rounded,
           target: 1,
@@ -1340,6 +1358,6 @@ class GameSettings {
 enum SpecialEventType {
   none,
   goldenGate, // Triple golden gem cluster between pylons
-  starfall,   // Shower of falling star sparkles with bonus points
-  windRush,   // Aerodynamic tailwind stream providing a gentle glide boost
+  starfall, // Shower of falling star sparkles with bonus points
+  windRush, // Aerodynamic tailwind stream providing a gentle glide boost
 }

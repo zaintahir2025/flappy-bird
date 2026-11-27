@@ -1,6 +1,7 @@
 // Core Flutter UI and layout widgets
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+
+import 'feedback.dart';
 
 // Audio manager for UI feedback and reward chimes
 import 'audio_manager.dart';
@@ -8,24 +9,15 @@ import 'audio_manager.dart';
 // Game models for quests and achievements
 import 'game_models.dart';
 
-// Score storage for persisting quest claims
-import 'score_storage.dart' as score_storage;
+import 'game_state.dart';
 
 /// Dialog presenting Daily Challenges, Weekly Endurance Quests, and Career Achievements.
 class QuestsDialog extends StatefulWidget {
-  final List<DailyChallenge> dailyChallenges;
-  final List<WeeklyChallenge> weeklyChallenges;
-  final List<Achievement> achievements;
-  final int totalGems;
-  final Function(int newGems, List<DailyChallenge> updatedDaily, List<WeeklyChallenge> updatedWeekly, List<Achievement> updatedAchievements) onGemsUpdated;
+  final GameState gameState;
 
   const QuestsDialog({
     super.key,
-    required this.dailyChallenges,
-    required this.weeklyChallenges,
-    required this.achievements,
-    required this.totalGems,
-    required this.onGemsUpdated,
+    required this.gameState,
   });
 
   @override
@@ -35,10 +27,11 @@ class QuestsDialog extends StatefulWidget {
 class _QuestsDialogState extends State<QuestsDialog>
     with SingleTickerProviderStateMixin {
   late TabController _tabController;
-  late List<DailyChallenge> _daily;
-  late List<WeeklyChallenge> _weekly;
-  late List<Achievement> _achievements;
-  late int _gems;
+
+  int get _gems => widget.gameState.gems;
+  List<DailyChallenge> get _daily => widget.gameState.dailyChallenges;
+  List<WeeklyChallenge> get _weekly => widget.gameState.weeklyChallenges;
+  List<Achievement> get _achievements => widget.gameState.achievements;
 
   AchievementCategory? _selectedCategory;
 
@@ -46,10 +39,6 @@ class _QuestsDialogState extends State<QuestsDialog>
   void initState() {
     super.initState();
     _tabController = TabController(length: 3, vsync: this);
-    _daily = List.from(widget.dailyChallenges);
-    _weekly = List.from(widget.weeklyChallenges);
-    _achievements = List.from(widget.achievements);
-    _gems = widget.totalGems;
   }
 
   @override
@@ -61,49 +50,31 @@ class _QuestsDialogState extends State<QuestsDialog>
   Future<void> _claimDaily(DailyChallenge challenge) async {
     if (!challenge.isCompleted || challenge.isClaimed) return;
 
-    setState(() {
-      challenge.isClaimed = true;
-      _gems += challenge.rewardGems;
-    });
-
     AudioManager.instance.playUnlock();
-    HapticFeedback.heavyImpact();
+    GameFeedback.heavy();
 
-    await score_storage.saveTotalGems(_gems);
-    await score_storage.saveDailyChallenges(DateTime.now(), _daily);
-    widget.onGemsUpdated(_gems, _daily, _weekly, _achievements);
+    await widget.gameState.claimDailyChallenge(challenge);
+    setState(() {});
   }
 
   Future<void> _claimWeekly(WeeklyChallenge challenge) async {
     if (!challenge.isCompleted || challenge.isClaimed) return;
 
-    setState(() {
-      challenge.isClaimed = true;
-      _gems += challenge.rewardGems;
-    });
-
     AudioManager.instance.playUnlock();
-    HapticFeedback.heavyImpact();
+    GameFeedback.heavy();
 
-    await score_storage.saveTotalGems(_gems);
-    await score_storage.saveWeeklyChallenges(DateTime.now(), _weekly);
-    widget.onGemsUpdated(_gems, _daily, _weekly, _achievements);
+    await widget.gameState.claimWeeklyChallenge(challenge);
+    setState(() {});
   }
 
   Future<void> _claimAchievement(Achievement achievement) async {
     if (!achievement.isUnlocked || achievement.isClaimed) return;
 
-    setState(() {
-      achievement.isClaimed = true;
-      _gems += achievement.rewardGems;
-    });
-
     AudioManager.instance.playUnlock();
-    HapticFeedback.heavyImpact();
+    GameFeedback.heavy();
 
-    await score_storage.saveTotalGems(_gems);
-    await score_storage.saveAchievements(_achievements);
-    widget.onGemsUpdated(_gems, _daily, _weekly, _achievements);
+    await widget.gameState.claimAchievement(achievement);
+    setState(() {});
   }
 
   @override
@@ -138,7 +109,8 @@ class _QuestsDialogState extends State<QuestsDialog>
                       color: const Color(0xFF10B981).withValues(alpha: 0.15),
                       borderRadius: BorderRadius.circular(12),
                     ),
-                    child: const Icon(Icons.stars_rounded, color: Color(0xFF10B981), size: 24),
+                    child: const Icon(Icons.stars_rounded,
+                        color: Color(0xFF10B981), size: 24),
                   ),
                   const SizedBox(width: 12),
                   const Expanded(
@@ -166,16 +138,19 @@ class _QuestsDialogState extends State<QuestsDialog>
                   ),
                   // Gem wallet
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                     decoration: BoxDecoration(
                       color: const Color(0xFF1E293B),
                       borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: const Color(0xFFFFD700), width: 1.2),
+                      border: Border.all(
+                          color: const Color(0xFFFFD700), width: 1.2),
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(Icons.diamond_rounded, color: Color(0xFFFFD700), size: 16),
+                        const Icon(Icons.diamond_rounded,
+                            color: Color(0xFFFFD700), size: 16),
                         const SizedBox(width: 4),
                         Text(
                           '$_gems',
@@ -190,7 +165,8 @@ class _QuestsDialogState extends State<QuestsDialog>
                   ),
                   const SizedBox(width: 8),
                   IconButton(
-                    icon: const Icon(Icons.close_rounded, color: Colors.white70),
+                    icon:
+                        const Icon(Icons.close_rounded, color: Colors.white70),
                     onPressed: () => Navigator.of(context).pop(),
                   ),
                 ],
@@ -213,7 +189,8 @@ class _QuestsDialogState extends State<QuestsDialog>
                 ),
                 labelColor: Colors.black,
                 unselectedLabelColor: Colors.white70,
-                labelStyle: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13),
+                labelStyle:
+                    const TextStyle(fontWeight: FontWeight.w900, fontSize: 13),
                 tabs: const [
                   Tab(text: 'DAILY'),
                   Tab(text: 'WEEKLY'),
@@ -261,7 +238,8 @@ class _QuestsDialogState extends State<QuestsDialog>
             color: const Color(0xFF1E293B),
             borderRadius: BorderRadius.circular(16),
             border: Border.all(
-              color: canClaim ? const Color(0xFF10B981) : const Color(0xFF334155),
+              color:
+                  canClaim ? const Color(0xFF10B981) : const Color(0xFF334155),
               width: canClaim ? 2 : 1,
             ),
           ),
@@ -276,7 +254,8 @@ class _QuestsDialogState extends State<QuestsDialog>
                       color: const Color(0xFF10B981).withValues(alpha: 0.15),
                       shape: BoxShape.circle,
                     ),
-                    child: const Icon(Icons.wb_sunny_rounded, color: Color(0xFF10B981), size: 18),
+                    child: const Icon(Icons.wb_sunny_rounded,
+                        color: Color(0xFF10B981), size: 18),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
@@ -290,7 +269,8 @@ class _QuestsDialogState extends State<QuestsDialog>
                     ),
                   ),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                     decoration: BoxDecoration(
                       color: const Color(0xFF0F172A),
                       borderRadius: BorderRadius.circular(12),
@@ -298,7 +278,8 @@ class _QuestsDialogState extends State<QuestsDialog>
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(Icons.diamond_rounded, color: Color(0xFFFFD700), size: 14),
+                        const Icon(Icons.diamond_rounded,
+                            color: Color(0xFFFFD700), size: 14),
                         const SizedBox(width: 4),
                         Text(
                           '+${q.rewardGems}',
@@ -328,7 +309,8 @@ class _QuestsDialogState extends State<QuestsDialog>
                         value: q.progressRatio,
                         minHeight: 8,
                         backgroundColor: const Color(0xFF0F172A),
-                        valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFF10B981)),
+                        valueColor: const AlwaysStoppedAnimation<Color>(
+                            Color(0xFF10B981)),
                       ),
                     ),
                   ),
@@ -345,9 +327,12 @@ class _QuestsDialogState extends State<QuestsDialog>
                   ElevatedButton(
                     onPressed: canClaim ? () => _claimDaily(q) : null,
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: canClaim ? const Color(0xFF10B981) : const Color(0xFF334155),
+                      backgroundColor: canClaim
+                          ? const Color(0xFF10B981)
+                          : const Color(0xFF334155),
                       foregroundColor: canClaim ? Colors.black : Colors.white54,
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 6),
                       minimumSize: const Size(60, 32),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(10),
@@ -355,7 +340,8 @@ class _QuestsDialogState extends State<QuestsDialog>
                     ),
                     child: Text(
                       q.isClaimed ? 'CLAIMED' : (canClaim ? 'CLAIM' : 'ACTIVE'),
-                      style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 11),
+                      style: const TextStyle(
+                          fontWeight: FontWeight.w900, fontSize: 11),
                     ),
                   ),
                 ],
@@ -382,7 +368,8 @@ class _QuestsDialogState extends State<QuestsDialog>
             color: const Color(0xFF1E293B),
             borderRadius: BorderRadius.circular(16),
             border: Border.all(
-              color: canClaim ? const Color(0xFFF59E0B) : const Color(0xFF334155),
+              color:
+                  canClaim ? const Color(0xFFF59E0B) : const Color(0xFF334155),
               width: canClaim ? 2 : 1,
             ),
           ),
@@ -397,7 +384,8 @@ class _QuestsDialogState extends State<QuestsDialog>
                       color: const Color(0xFFF59E0B).withValues(alpha: 0.15),
                       shape: BoxShape.circle,
                     ),
-                    child: const Icon(Icons.timer_rounded, color: Color(0xFFF59E0B), size: 18),
+                    child: const Icon(Icons.timer_rounded,
+                        color: Color(0xFFF59E0B), size: 18),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
@@ -411,7 +399,8 @@ class _QuestsDialogState extends State<QuestsDialog>
                     ),
                   ),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                     decoration: BoxDecoration(
                       color: const Color(0xFF0F172A),
                       borderRadius: BorderRadius.circular(12),
@@ -419,7 +408,8 @@ class _QuestsDialogState extends State<QuestsDialog>
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(Icons.diamond_rounded, color: Color(0xFFFFD700), size: 14),
+                        const Icon(Icons.diamond_rounded,
+                            color: Color(0xFFFFD700), size: 14),
                         const SizedBox(width: 4),
                         Text(
                           '+${q.rewardGems}',
@@ -449,7 +439,8 @@ class _QuestsDialogState extends State<QuestsDialog>
                         value: q.progressRatio,
                         minHeight: 8,
                         backgroundColor: const Color(0xFF0F172A),
-                        valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFFF59E0B)),
+                        valueColor: const AlwaysStoppedAnimation<Color>(
+                            Color(0xFFF59E0B)),
                       ),
                     ),
                   ),
@@ -466,9 +457,12 @@ class _QuestsDialogState extends State<QuestsDialog>
                   ElevatedButton(
                     onPressed: canClaim ? () => _claimWeekly(q) : null,
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: canClaim ? const Color(0xFFF59E0B) : const Color(0xFF334155),
+                      backgroundColor: canClaim
+                          ? const Color(0xFFF59E0B)
+                          : const Color(0xFF334155),
                       foregroundColor: canClaim ? Colors.black : Colors.white54,
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 6),
                       minimumSize: const Size(60, 32),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(10),
@@ -476,7 +470,8 @@ class _QuestsDialogState extends State<QuestsDialog>
                     ),
                     child: Text(
                       q.isClaimed ? 'CLAIMED' : (canClaim ? 'CLAIM' : 'ACTIVE'),
-                      style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 11),
+                      style: const TextStyle(
+                          fontWeight: FontWeight.w900, fontSize: 11),
                     ),
                   ),
                 ],
@@ -527,7 +522,9 @@ class _QuestsDialogState extends State<QuestsDialog>
                   border: Border.all(
                     color: canClaim
                         ? catData.color
-                        : (a.isUnlocked ? const Color(0xFF334155) : const Color(0xFF0F172A)),
+                        : (a.isUnlocked
+                            ? const Color(0xFF334155)
+                            : const Color(0xFF0F172A)),
                     width: canClaim ? 2 : 1,
                   ),
                 ),
@@ -538,7 +535,8 @@ class _QuestsDialogState extends State<QuestsDialog>
                       height: 44,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        color: catData.color.withValues(alpha: a.isUnlocked ? 0.25 : 0.08),
+                        color: catData.color
+                            .withValues(alpha: a.isUnlocked ? 0.25 : 0.08),
                         border: Border.all(
                           color: a.isUnlocked ? catData.color : Colors.white24,
                           width: 1.5,
@@ -561,7 +559,9 @@ class _QuestsDialogState extends State<QuestsDialog>
                                 child: Text(
                                   a.title,
                                   style: TextStyle(
-                                    color: a.isUnlocked ? Colors.white : Colors.white54,
+                                    color: a.isUnlocked
+                                        ? Colors.white
+                                        : Colors.white54,
                                     fontWeight: FontWeight.w900,
                                     fontSize: 14,
                                   ),
@@ -570,7 +570,8 @@ class _QuestsDialogState extends State<QuestsDialog>
                               ),
                               const SizedBox(width: 6),
                               Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 6, vertical: 2),
                                 decoration: BoxDecoration(
                                   color: const Color(0xFF0F172A),
                                   borderRadius: BorderRadius.circular(8),
@@ -590,7 +591,9 @@ class _QuestsDialogState extends State<QuestsDialog>
                           Text(
                             a.description,
                             style: TextStyle(
-                              color: a.isUnlocked ? Colors.white70 : Colors.white38,
+                              color: a.isUnlocked
+                                  ? Colors.white70
+                                  : Colors.white38,
                               fontSize: 11,
                             ),
                           ),
@@ -601,7 +604,8 @@ class _QuestsDialogState extends State<QuestsDialog>
                               value: a.progressRatio,
                               minHeight: 6,
                               backgroundColor: const Color(0xFF0F172A),
-                              valueColor: AlwaysStoppedAnimation<Color>(catData.color),
+                              valueColor:
+                                  AlwaysStoppedAnimation<Color>(catData.color),
                             ),
                           ),
                         ],
@@ -611,17 +615,25 @@ class _QuestsDialogState extends State<QuestsDialog>
                     ElevatedButton(
                       onPressed: canClaim ? () => _claimAchievement(a) : null,
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: canClaim ? catData.color : const Color(0xFF334155),
-                        foregroundColor: canClaim ? Colors.black : Colors.white54,
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        backgroundColor:
+                            canClaim ? catData.color : const Color(0xFF334155),
+                        foregroundColor:
+                            canClaim ? Colors.black : Colors.white54,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 6),
                         minimumSize: const Size(54, 30),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(8),
                         ),
                       ),
                       child: Text(
-                        a.isClaimed ? 'DONE' : (canClaim ? 'CLAIM' : '${(a.progressRatio * 100).toInt()}%'),
-                        style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 10),
+                        a.isClaimed
+                            ? 'DONE'
+                            : (canClaim
+                                ? 'CLAIM'
+                                : '${(a.progressRatio * 100).toInt()}%'),
+                        style: const TextStyle(
+                            fontWeight: FontWeight.w900, fontSize: 10),
                       ),
                     ),
                   ],
@@ -636,7 +648,9 @@ class _QuestsDialogState extends State<QuestsDialog>
 
   Widget _buildCategoryChip(String label, AchievementCategory? category) {
     final isSelected = _selectedCategory == category;
-    final color = category != null ? AchievementCategoryData.of(category).color : const Color(0xFF10B981);
+    final color = category != null
+        ? AchievementCategoryData.of(category).color
+        : const Color(0xFF10B981);
 
     return Padding(
       padding: const EdgeInsets.only(right: 8),

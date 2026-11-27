@@ -9,8 +9,11 @@ class LeaderboardEntry {
   // The total number of pipe pairs successfully passed in this run
   final int score;
 
-  // The timestamp string or title rank when the score was set (e.g., 'Master', 'Champion')
-  final String date;
+  // The rank title when the score was set (e.g., 'Master', 'Champion')
+  final String title;
+
+  // Epoch timestamp in milliseconds
+  final int timestampMs;
 
   // Medal awarded for this achievement ('Platinum', 'Gold', 'Silver', 'Bronze')
   final String medal;
@@ -22,7 +25,8 @@ class LeaderboardEntry {
   const LeaderboardEntry({
     required this.name,
     required this.score,
-    required this.date,
+    required this.title,
+    this.timestampMs = 0,
     required this.medal,
     this.skin = 'classic',
   });
@@ -32,7 +36,8 @@ class LeaderboardEntry {
   Map<String, dynamic> toJson() => {
         'name': name,
         'score': score,
-        'date': date,
+        'title': title,
+        'timestampMs': timestampMs,
         'medal': medal,
         'skin': skin,
       };
@@ -43,7 +48,8 @@ class LeaderboardEntry {
       LeaderboardEntry(
         name: json['name'] as String? ?? 'PILOT',
         score: (json['score'] as num?)?.toInt() ?? 0,
-        date: json['date'] as String? ?? 'Today',
+        title: (json['title'] ?? json['date']) as String? ?? 'Today',
+        timestampMs: (json['timestampMs'] as num?)?.toInt() ?? 0,
         medal: json['medal'] as String? ?? 'None',
         skin: json['skin'] as String? ?? 'classic',
       );
@@ -75,42 +81,42 @@ class LeaderboardEntry {
     LeaderboardEntry(
       name: 'SKY_KING',
       score: 52,
-      date: 'Champion',
+      title: 'Champion',
       medal: 'Platinum',
       skin: 'gold',
     ),
     LeaderboardEntry(
       name: 'PHOENIX',
       score: 38,
-      date: 'Master',
+      title: 'Master',
       medal: 'Gold',
       skin: 'phoenix',
     ),
     LeaderboardEntry(
       name: 'NEO_PILOT',
       score: 25,
-      date: 'Veteran',
+      title: 'Veteran',
       medal: 'Gold',
       skin: 'cyber',
     ),
     LeaderboardEntry(
       name: 'MAVERICK',
       score: 16,
-      date: 'Ace',
+      title: 'Ace',
       medal: 'Silver',
       skin: 'classic',
     ),
     LeaderboardEntry(
       name: 'WINGMAN',
       score: 10,
-      date: 'Cadet',
+      title: 'Cadet',
       medal: 'Silver',
       skin: 'classic',
     ),
     LeaderboardEntry(
       name: 'ROOKIE',
       score: 5,
-      date: 'Trainee',
+      title: 'Trainee',
       medal: 'Bronze',
       skin: 'classic',
     ),
@@ -144,8 +150,7 @@ class PlayerStats {
   });
 
   /// Computes the lifetime average score per game played (avoids division by zero).
-  double get averageScore =>
-      gamesPlayed > 0 ? (totalScore / gamesPlayed) : 0.0;
+  double get averageScore => gamesPlayed > 0 ? (totalScore / gamesPlayed) : 0.0;
 
   /// Serializes the career statistics into a JSON-compatible key-value Map.
   Map<String, dynamic> toJson() => {

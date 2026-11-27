@@ -1,6 +1,7 @@
 // Core Flutter framework for UI layout, dialogs, and animations
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+
+import 'feedback.dart';
 
 // Audio manager for UI feedback and sound effects
 import 'audio_manager.dart';
@@ -8,24 +9,15 @@ import 'audio_manager.dart';
 // Game models for biomes and progression
 import 'game_models.dart';
 
-// Score storage for persisting unlocks
-import 'score_storage.dart' as score_storage;
+import 'game_state.dart';
 
 /// Dialog allowing players to preview, unlock, and select among all 7 world biomes.
 class WorldSelectDialog extends StatefulWidget {
-  final List<String> unlockedWorlds;
-  final String activeWorldId;
-  final int totalGems;
-  final int bestScore;
-  final Function(String worldId, int newGems, List<String> newUnlocked) onWorldChanged;
+  final GameState gameState;
 
   const WorldSelectDialog({
     super.key,
-    required this.unlockedWorlds,
-    required this.activeWorldId,
-    required this.totalGems,
-    required this.bestScore,
-    required this.onWorldChanged,
+    required this.gameState,
   });
 
   @override
@@ -33,17 +25,9 @@ class WorldSelectDialog extends StatefulWidget {
 }
 
 class _WorldSelectDialogState extends State<WorldSelectDialog> {
-  late List<String> _unlockedWorlds;
-  late String _activeWorldId;
-  late int _gems;
-
-  @override
-  void initState() {
-    super.initState();
-    _unlockedWorlds = List.from(widget.unlockedWorlds);
-    _activeWorldId = widget.activeWorldId;
-    _gems = widget.totalGems;
-  }
+  int get _gems => widget.gameState.gems;
+  List<String> get _unlockedWorlds => widget.gameState.unlockedWorlds;
+  String get _activeWorldId => widget.gameState.activeWorldId;
 
   Future<void> _unlockWorld(WorldBiomeData world) async {
     if (_gems < world.unlockGems) {
@@ -51,25 +35,20 @@ class _WorldSelectDialogState extends State<WorldSelectDialog> {
       return;
     }
 
-    setState(() {
-      _gems -= world.unlockGems;
-      _unlockedWorlds.add(world.id);
-      _activeWorldId = world.id;
-    });
+    final success = await widget.gameState.unlockWorld(world);
+    if (!success) {
+      _showInsufficientGemsDialog(world);
+      return;
+    }
 
     AudioManager.instance.playUnlock();
-    HapticFeedback.heavyImpact();
-
-    await score_storage.saveTotalGems(_gems);
-    await score_storage.saveUnlockedWorlds(_unlockedWorlds);
-    await score_storage.saveActiveWorld(_activeWorldId);
-
-    widget.onWorldChanged(_activeWorldId, _gems, _unlockedWorlds);
+    GameFeedback.heavy();
+    setState(() {});
   }
 
   void _showInsufficientGemsDialog(WorldBiomeData world) {
     AudioManager.instance.playHit();
-    HapticFeedback.mediumImpact();
+    GameFeedback.medium();
 
     final deficit = world.unlockGems - _gems;
 
@@ -106,7 +85,8 @@ class _WorldSelectDialogState extends State<WorldSelectDialog> {
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       color: const Color(0xFFFF5252).withValues(alpha: 0.15),
-                      border: Border.all(color: const Color(0xFFFF5252), width: 2),
+                      border:
+                          Border.all(color: const Color(0xFFFF5252), width: 2),
                     ),
                     child: Center(
                       child: Icon(
@@ -125,7 +105,8 @@ class _WorldSelectDialogState extends State<WorldSelectDialog> {
                         color: Color(0xFFFF5252),
                         shape: BoxShape.circle,
                       ),
-                      child: const Icon(Icons.lock_rounded, size: 14, color: Colors.white),
+                      child: const Icon(Icons.lock_rounded,
+                          size: 14, color: Colors.white),
                     ),
                   ),
                 ],
@@ -175,7 +156,8 @@ class _WorldSelectDialogState extends State<WorldSelectDialog> {
                         ),
                         Row(
                           children: [
-                            const Icon(Icons.diamond_rounded, color: Color(0xFFFFD700), size: 15),
+                            const Icon(Icons.diamond_rounded,
+                                color: Color(0xFFFFD700), size: 15),
                             const SizedBox(width: 4),
                             Text(
                               '${world.unlockGems}',
@@ -199,7 +181,8 @@ class _WorldSelectDialogState extends State<WorldSelectDialog> {
                         ),
                         Row(
                           children: [
-                            const Icon(Icons.diamond_rounded, color: Color(0xFFFFD700), size: 15),
+                            const Icon(Icons.diamond_rounded,
+                                color: Color(0xFFFFD700), size: 15),
                             const SizedBox(width: 4),
                             Text(
                               '$_gems',
@@ -230,9 +213,11 @@ class _WorldSelectDialogState extends State<WorldSelectDialog> {
                         ),
                         Row(
                           children: [
-                            const Icon(Icons.add_rounded, color: Color(0xFFFF5252), size: 15),
+                            const Icon(Icons.add_rounded,
+                                color: Color(0xFFFF5252), size: 15),
                             const SizedBox(width: 2),
-                            const Icon(Icons.diamond_rounded, color: Color(0xFFFF5252), size: 14),
+                            const Icon(Icons.diamond_rounded,
+                                color: Color(0xFFFF5252), size: 14),
                             const SizedBox(width: 3),
                             Text(
                               '$deficit',
@@ -253,20 +238,24 @@ class _WorldSelectDialogState extends State<WorldSelectDialog> {
 
               // Helpful tip
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                 decoration: BoxDecoration(
                   color: const Color(0xFF0284C7).withValues(alpha: 0.15),
                   borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: const Color(0xFF0284C7).withValues(alpha: 0.4)),
+                  border: Border.all(
+                      color: const Color(0xFF0284C7).withValues(alpha: 0.4)),
                 ),
                 child: const Row(
                   children: [
-                    Icon(Icons.lightbulb_outline_rounded, color: Color(0xFF38BDF8), size: 18),
+                    Icon(Icons.lightbulb_outline_rounded,
+                        color: Color(0xFF38BDF8), size: 18),
                     SizedBox(width: 8),
                     Expanded(
                       child: Text(
                         'Fly through pipes to collect Sky Gems or complete daily quests to earn more!',
-                        style: TextStyle(color: Color(0xFFBAE6FD), fontSize: 11),
+                        style:
+                            TextStyle(color: Color(0xFFBAE6FD), fontSize: 11),
                       ),
                     ),
                   ],
@@ -306,15 +295,11 @@ class _WorldSelectDialogState extends State<WorldSelectDialog> {
   }
 
   Future<void> _selectWorld(String worldId) async {
-    setState(() {
-      _activeWorldId = worldId;
-    });
+    await widget.gameState.setActiveWorld(worldId);
+    setState(() {});
 
     AudioManager.instance.playClick();
-    HapticFeedback.selectionClick();
-
-    await score_storage.saveActiveWorld(worldId);
-    widget.onWorldChanged(_activeWorldId, _gems, _unlockedWorlds);
+    GameFeedback.selection();
   }
 
   @override
@@ -349,7 +334,8 @@ class _WorldSelectDialogState extends State<WorldSelectDialog> {
                       color: const Color(0xFF38BDF8).withValues(alpha: 0.15),
                       borderRadius: BorderRadius.circular(12),
                     ),
-                    child: const Icon(Icons.public_rounded, color: Color(0xFF38BDF8), size: 24),
+                    child: const Icon(Icons.public_rounded,
+                        color: Color(0xFF38BDF8), size: 24),
                   ),
                   const SizedBox(width: 12),
                   const Expanded(
@@ -377,16 +363,19 @@ class _WorldSelectDialogState extends State<WorldSelectDialog> {
                   ),
                   // Gem balance badge
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                     decoration: BoxDecoration(
                       color: const Color(0xFF1E293B),
                       borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: const Color(0xFFFFD700), width: 1.2),
+                      border: Border.all(
+                          color: const Color(0xFFFFD700), width: 1.2),
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(Icons.diamond_rounded, color: Color(0xFFFFD700), size: 16),
+                        const Icon(Icons.diamond_rounded,
+                            color: Color(0xFFFFD700), size: 16),
                         const SizedBox(width: 4),
                         Text(
                           '$_gems',
@@ -401,7 +390,8 @@ class _WorldSelectDialogState extends State<WorldSelectDialog> {
                   ),
                   const SizedBox(width: 8),
                   IconButton(
-                    icon: const Icon(Icons.close_rounded, color: Colors.white70),
+                    icon:
+                        const Icon(Icons.close_rounded, color: Colors.white70),
                     onPressed: () => Navigator.of(context).pop(),
                   ),
                 ],
@@ -412,7 +402,8 @@ class _WorldSelectDialogState extends State<WorldSelectDialog> {
             // Worlds list
             Expanded(
               child: ListView.builder(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                 itemCount: WorldBiomeData.all.length,
                 itemBuilder: (context, index) {
                   final world = WorldBiomeData.all[index];
@@ -426,21 +417,26 @@ class _WorldSelectDialogState extends State<WorldSelectDialog> {
                       border: Border.all(
                         color: isSelected
                             ? const Color(0xFF38BDF8)
-                            : (isUnlocked ? const Color(0xFF334155) : const Color(0xFF1E293B)),
+                            : (isUnlocked
+                                ? const Color(0xFF334155)
+                                : const Color(0xFF1E293B)),
                         width: isSelected ? 2.2 : 1.2,
                       ),
                       gradient: LinearGradient(
                         begin: Alignment.centerLeft,
                         end: Alignment.centerRight,
                         colors: [
-                          world.skyGradient.first.withValues(alpha: isUnlocked ? 0.45 : 0.15),
-                          world.skyGradient.last.withValues(alpha: isUnlocked ? 0.30 : 0.08),
+                          world.skyGradient.first
+                              .withValues(alpha: isUnlocked ? 0.45 : 0.15),
+                          world.skyGradient.last
+                              .withValues(alpha: isUnlocked ? 0.30 : 0.08),
                         ],
                       ),
                       boxShadow: isSelected
                           ? [
                               BoxShadow(
-                                color: const Color(0xFF38BDF8).withValues(alpha: 0.3),
+                                color: const Color(0xFF38BDF8)
+                                    .withValues(alpha: 0.3),
                                 blurRadius: 14,
                                 spreadRadius: 1,
                               ),
@@ -461,7 +457,8 @@ class _WorldSelectDialogState extends State<WorldSelectDialog> {
                                 colors: world.skyGradient,
                               ),
                               border: Border.all(
-                                color: isSelected ? Colors.white : Colors.white24,
+                                color:
+                                    isSelected ? Colors.white : Colors.white24,
                                 width: 2,
                               ),
                             ),
@@ -502,10 +499,12 @@ class _WorldSelectDialogState extends State<WorldSelectDialog> {
                                     if (isSelected) ...[
                                       const SizedBox(width: 6),
                                       Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 6, vertical: 2),
                                         decoration: BoxDecoration(
                                           color: const Color(0xFF38BDF8),
-                                          borderRadius: BorderRadius.circular(8),
+                                          borderRadius:
+                                              BorderRadius.circular(8),
                                         ),
                                         child: const Text(
                                           'ACTIVE',
@@ -546,14 +545,17 @@ class _WorldSelectDialogState extends State<WorldSelectDialog> {
                           // Action button: Select or Unlock
                           if (isUnlocked)
                             ElevatedButton(
-                              onPressed: isSelected ? null : () => _selectWorld(world.id),
+                              onPressed: isSelected
+                                  ? null
+                                  : () => _selectWorld(world.id),
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: isSelected
                                     ? const Color(0xFF1E293B)
                                     : const Color(0xFF0284C7),
                                 foregroundColor: Colors.white,
                                 elevation: isSelected ? 0 : 4,
-                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 14, vertical: 10),
                                 shape: RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(12),
                                 ),
@@ -569,7 +571,8 @@ class _WorldSelectDialogState extends State<WorldSelectDialog> {
                           else
                             ElevatedButton.icon(
                               onPressed: () => _unlockWorld(world),
-                              icon: const Icon(Icons.diamond_rounded, size: 14, color: Color(0xFFFFD700)),
+                              icon: const Icon(Icons.diamond_rounded,
+                                  size: 14, color: Color(0xFFFFD700)),
                               label: Text(
                                 '${world.unlockGems}',
                                 style: const TextStyle(
@@ -582,7 +585,8 @@ class _WorldSelectDialogState extends State<WorldSelectDialog> {
                                 backgroundColor: _gems >= world.unlockGems
                                     ? const Color(0xFFE11D48)
                                     : const Color(0xFF475569),
-                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 12, vertical: 10),
                                 shape: RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(12),
                                 ),

@@ -48,6 +48,12 @@ app.*.map.json
 *.aab
 *.app
 
+# Android release signing secrets
+key.properties
+**/android/key.properties
+*.jks
+*.keystore
+
 # Local user/test data
 flappy_*.json
 flappy_*.txt

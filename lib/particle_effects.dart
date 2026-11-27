@@ -7,6 +7,8 @@ import 'package:flutter/material.dart';
 // Game models for biomes, power-ups, and skin configs
 import 'game_models.dart';
 
+final _rng = Random();
+
 // =============================================================================
 // 1. DYNAMIC FLAP & JUMP PARTICLES
 // =============================================================================
@@ -74,7 +76,7 @@ class Particle {
         break;
       case ParticleTrailType.lightningArcs:
       case ParticleTrailType.digitalSparks:
-        vx += (Random().nextDouble() - 0.5) * 60.0;
+        vx += (_rng.nextDouble() - 0.5) * 3600.0 * dt;
         opacity -= 2.2 * dt; // Fast jitter
         break;
       case ParticleTrailType.feathers:
@@ -111,7 +113,8 @@ class AmbientParticle {
     required this.color,
   });
 
-  static List<AmbientParticle> generateForWorld(WorldBiome biome, double arenaW, double arenaH) {
+  static List<AmbientParticle> generateForWorld(
+      WorldBiome biome, double arenaW, double arenaH) {
     final rand = Random();
     const count = 18;
 
@@ -129,7 +132,8 @@ class AmbientParticle {
             speedY: 10.0 + sin(phase) * 12.0,
             size: 2.5 + rand.nextDouble() * 2.5,
             phase: phase,
-            color: Color.lerp(const Color(0xFFFFF176), const Color(0xFF81C784), rand.nextDouble())!,
+            color: Color.lerp(const Color(0xFFFFF176), const Color(0xFF81C784),
+                rand.nextDouble())!,
           );
         case WorldBiome.neonCity:
           return AmbientParticle(
@@ -139,7 +143,9 @@ class AmbientParticle {
             speedY: (rand.nextDouble() - 0.5) * 20.0,
             size: 2.0 + rand.nextDouble() * 2.0,
             phase: phase,
-            color: rand.nextBool() ? const Color(0xFF00E5FF) : const Color(0xFFFF007F),
+            color: rand.nextBool()
+                ? const Color(0xFF00E5FF)
+                : const Color(0xFFFF007F),
           );
         case WorldBiome.enchantedForest:
           return AmbientParticle(
@@ -169,17 +175,21 @@ class AmbientParticle {
             speedY: (rand.nextDouble() - 0.5) * 10.0,
             size: 1.5 + rand.nextDouble() * 2.5,
             phase: phase,
-            color: Color.lerp(const Color(0xFFEA80FC), const Color(0xFF80D8FF), rand.nextDouble())!,
+            color: Color.lerp(const Color(0xFFEA80FC), const Color(0xFF80D8FF),
+                rand.nextDouble())!,
           );
         case WorldBiome.volcanicSkies:
           return AmbientParticle(
             x: x,
             y: y,
             speedX: -25.0 - rand.nextDouble() * 35.0,
-            speedY: -35.0 - rand.nextDouble() * 45.0, // Upward rising magma embers
+            speedY:
+                -35.0 - rand.nextDouble() * 45.0, // Upward rising magma embers
             size: 2.0 + rand.nextDouble() * 3.0,
             phase: phase,
-            color: rand.nextBool() ? const Color(0xFFFF3D00) : const Color(0xFFFFAB00),
+            color: rand.nextBool()
+                ? const Color(0xFFFF3D00)
+                : const Color(0xFFFFAB00),
           );
         case WorldBiome.dreamland:
           return AmbientParticle(
@@ -189,7 +199,8 @@ class AmbientParticle {
             speedY: sin(phase) * 20.0,
             size: 3.0 + rand.nextDouble() * 3.0,
             phase: phase,
-            color: Color.lerp(const Color(0xFFF48FB1), const Color(0xFFCE93D8), rand.nextDouble())!,
+            color: Color.lerp(const Color(0xFFF48FB1), const Color(0xFFCE93D8),
+                rand.nextDouble())!,
           );
       }
     });
@@ -211,27 +222,6 @@ class AmbientParticle {
 // =============================================================================
 // 3. COLLECTIBLES & POPUP TEXTS
 // =============================================================================
-
-/// Collectible Sky Gem floating in the center of gate openings.
-class FloatingGem {
-  double x;
-  double y;
-  final double baseY;
-  double hoverTime = 0.0;
-  bool collected = false;
-  final int value;
-
-  FloatingGem({
-    required this.x,
-    required this.baseY,
-    this.value = 2,
-  }) : y = baseY;
-
-  void update(double dt) {
-    hoverTime += dt;
-    y = baseY + sin(hoverTime * 5.0) * 7.0;
-  }
-}
 
 /// Floating combat-style text for combo notifications and score milestones.
 class FloatingPopupText {
@@ -341,7 +331,10 @@ class ParticlePainter extends CustomPainter {
       if (p.trailType == ParticleTrailType.lightningArcs) {
         // Draw tiny spark jagged diamond
         canvas.drawRect(
-          Rect.fromCenter(center: Offset(p.x, p.y), width: p.size * 1.5, height: p.size * 0.8),
+          Rect.fromCenter(
+              center: Offset(p.x, p.y),
+              width: p.size * 1.5,
+              height: p.size * 0.8),
           pPaint,
         );
       } else {
@@ -446,7 +439,8 @@ class ParticlePainter extends CustomPainter {
           color: item.color.withValues(alpha: item.opacity.clamp(0.0, 1.0)),
           shadows: [
             Shadow(
-              color: Colors.black.withValues(alpha: item.opacity.clamp(0.0, 1.0) * 0.8),
+              color: Colors.black
+                  .withValues(alpha: item.opacity.clamp(0.0, 1.0) * 0.8),
               blurRadius: 4,
               offset: const Offset(1, 2),
             ),
@@ -500,7 +494,8 @@ class WorldCelestialPainter extends CustomPainter {
         final sunPaint = Paint()
           ..shader = const RadialGradient(
             colors: [Color(0xFFFFF9C4), Color(0xFFFFCA28)],
-          ).createShader(Rect.fromCircle(center: celestialCenter, radius: sunR));
+          ).createShader(
+              Rect.fromCircle(center: celestialCenter, radius: sunR));
         canvas.drawCircle(celestialCenter, sunR, sunPaint);
         break;
 
@@ -517,7 +512,8 @@ class WorldCelestialPainter extends CustomPainter {
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
             colors: [Color(0xFFFF007F), Color(0xFF7C4DFF)],
-          ).createShader(Rect.fromCircle(center: celestialCenter, radius: neonR));
+          ).createShader(
+              Rect.fromCircle(center: celestialCenter, radius: neonR));
         canvas.drawCircle(celestialCenter, neonR, fill);
         break;
 
@@ -532,7 +528,8 @@ class WorldCelestialPainter extends CustomPainter {
         final moon = Paint()..color = const Color(0xFFF1F8E9);
         canvas.drawCircle(celestialCenter, moonR, moon);
         final cutout = Paint()..color = const Color(0xFF134E5E);
-        canvas.drawCircle(celestialCenter.translate(-6.0, -3.0), moonR * 0.9, cutout);
+        canvas.drawCircle(
+            celestialCenter.translate(-6.0, -3.0), moonR * 0.9, cutout);
         break;
 
       case WorldBiome.frozenKingdom:
@@ -565,7 +562,8 @@ class WorldCelestialPainter extends CustomPainter {
         final planetPaint = Paint()
           ..shader = const RadialGradient(
             colors: [Color(0xFFE040FB), Color(0xFF311B92)],
-          ).createShader(Rect.fromCircle(center: celestialCenter, radius: planetR));
+          ).createShader(
+              Rect.fromCircle(center: celestialCenter, radius: planetR));
         canvas.drawCircle(celestialCenter, planetR, planetPaint);
 
         // Planetary rings
@@ -574,7 +572,10 @@ class WorldCelestialPainter extends CustomPainter {
           ..style = PaintingStyle.stroke
           ..strokeWidth = 2.5;
         canvas.drawOval(
-          Rect.fromCenter(center: celestialCenter, width: planetR * 3.2, height: planetR * 0.9),
+          Rect.fromCenter(
+              center: celestialCenter,
+              width: planetR * 3.2,
+              height: planetR * 0.9),
           ringPaint,
         );
         break;
@@ -602,7 +603,8 @@ class WorldCelestialPainter extends CustomPainter {
         final dMoon = Paint()..color = const Color(0xFFFFF9C4);
         canvas.drawCircle(celestialCenter, dR, dMoon);
         final dCutout = Paint()..color = const Color(0xFF4A148C);
-        canvas.drawCircle(celestialCenter.translate(-7.0, -3.0), dR * 0.92, dCutout);
+        canvas.drawCircle(
+            celestialCenter.translate(-7.0, -3.0), dR * 0.92, dCutout);
         break;
     }
   }
@@ -643,7 +645,9 @@ class ParallaxMountainPainter extends CustomPainter {
     const double wavelength = 140.0;
     final double startX = -(scrollOffset % wavelength);
 
-    for (double x = startX - wavelength; x <= size.width + wavelength; x += wavelength) {
+    for (double x = startX - wavelength;
+        x <= size.width + wavelength;
+        x += wavelength) {
       final double peakY = size.height - 48.0 - (sin(x * 0.02) * 16.0);
       path1.lineTo(x, peakY);
       path1.lineTo(x + wavelength * 0.5, size.height - 24.0);
@@ -658,7 +662,9 @@ class ParallaxMountainPainter extends CustomPainter {
     const double wavelength2 = 90.0;
     final double startX2 = -((scrollOffset * 1.5) % wavelength2);
 
-    for (double x = startX2 - wavelength2; x <= size.width + wavelength2; x += wavelength2) {
+    for (double x = startX2 - wavelength2;
+        x <= size.width + wavelength2;
+        x += wavelength2) {
       final double peakY = size.height - 28.0 - (cos(x * 0.03) * 10.0);
       path2.lineTo(x, peakY);
       path2.lineTo(x + wavelength2 * 0.5, size.height - 12.0);
